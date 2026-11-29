@@ -133,11 +133,17 @@ provable by those checks, so the merge is the proof.
   exits 0 with a line when the pull request was not merged.
 - **Issues:** read from GitHub's `closingIssuesReferences` on the pull request,
   never parsed from text, and every page of them is read. An issue in another
-  repository is skipped. Only an issue that is closed is ticked: one that a pull
-  request merged into a non-default branch leaves open is skipped
-  (`skipped (still open)`). GitHub documents no ordering between the merge's
-  `closed` event and the issue closing, so an open issue is re-read up to three
-  times, five seconds apart, before it is skipped.
+  repository is skipped. Only an issue this merge closed is ticked: it must be
+  closed (one that a pull request merged into a non-default branch leaves open is
+  skipped, `skipped (still open)`), closed as completed (`skipped (closed as not
+  planned)`, `skipped (not closed as completed)`), and closed no earlier than 60
+  seconds before the pull request's `merged_at` (`skipped (closed before this
+  merge)`). The 60 seconds only cover clock skew and rounding, since GitHub closes
+  the issue as part of the merge. A missing or unreadable time on either side
+  skips the issue (`skipped (cannot compare the close time with the merge time)`).
+  GitHub documents no ordering between the merge's `closed` event and the issue
+  closing, so an open issue is re-read up to three times, five seconds apart,
+  before it is skipped.
 - **Section:** the heading named by `heading` (default `Acceptance criteria`),
   matched case-insensitively at any heading level (ATX or setext), up to the next
   heading of any level or the end of the body. Only the first section with that
@@ -153,16 +159,28 @@ provable by those checks, so the merge is the proof.
     by character and length; unclosed runs to the end), or when indented four or
     more spaces or by a tab (indented code, so nested boxes that deep are left
     alone). A fence indented at most three spaces, or after a list marker, is
-    recognised, so one inside a list item works. A fence-looking line indented
-    four or more columns with no list marker could be indented code or a fence
-    in a list item the tool does not track, so it is not taken as a fence and
-    nothing after it is ticked.
+    recognised, so one inside a list item works. A closing fence is indented at
+    most three spaces: a closer-looking line indented four or more is content of
+    a fence that opened at column 0, and stops the ticking when the fence opened
+    indented or after a list marker (its closer's indent cannot be known). A
+    fence-looking line indented four or more columns with no list marker could be
+    indented code or a fence in a list item the tool does not track, so it is not
+    taken as a fence and nothing after it is ticked.
   - HTML comments and `<pre>`, `<script>`, `<style>` and `<textarea>` blocks hide
     their content, as does a line holding any part of one; markers inside an
-    inline code span are ignored. An unclosed block hides the rest of the body.
-    Once a comment that began inside the section ends, nothing more is ticked, so
-    a commented example at the top of the section also stops the ticking after it
-    (the cost of not trusting where the comment ended).
+    inline code span are ignored, but a marker after an unbalanced backtick
+    counts, so a comment may open there. An unclosed block hides the rest of the
+    body. Once a comment that began inside the section ends, nothing more is
+    ticked, so a commented example at the top of the section also stops the
+    ticking after it (the cost of not trusting where the comment ended).
+  - Any other HTML block (a line that starts, after up to three spaces, with `<`
+    and a letter or `/`) hides its lines up to the next blank line, so boxes in
+    `<div>` are left alone while `<details>`, a blank line and a list tick. A
+    heading inside an HTML block, or glued after a comment or block opener, may
+    end a section but never starts one.
+  - Only `-` and `*` bullets are boxes: `+` bullets, numbered items and boxes in a
+    blockquote are never ticked. A byte-order mark counts on the first line of the
+    body only.
   - A `---` or `===` right under a text line is a setext heading and ends the
     section. A setext title can start the section only after a blank line, a
     heading or the start of the body, and never when it is a list item. A `---`
@@ -178,8 +196,9 @@ provable by those checks, so the merge is the proof.
   be read at all (the call fails or the pull request is gone), `edited` is empty,
   an error line is printed and the step fails.
 - **Log:** one line per issue: `edited`, `already ticked`, `no "<heading>"
-  section`, `skipped (other repository: ...)`, `skipped (still open)` or
-  `skipped (body changed since it was read)`.
+  section`, `skipped (other repository: ...)`, one of the `skipped (...)` lines
+  above for an issue this merge did not close, or `skipped (body changed since it
+  was read)`; and `pull request #N closes no issues` when it has none.
 - **Permissions:** the token needs `issues: write` and `pull-requests: read`.
 - **Output:** `edited`, the comma-separated numbers of the issues edited.
 

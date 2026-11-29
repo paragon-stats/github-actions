@@ -186,8 +186,8 @@ check unclosed-html-block \
   "$AC"$'- [x] a\n<script>\n- [ ] x\n- [ ] y\n'
 
 check one-line-pre-and-pre-in-a-code-span-open-nothing \
-  "$AC"$'<pre>one</pre>\n`<pre>`\n- [ ] a\n' \
-  "$AC"$'<pre>one</pre>\n`<pre>`\n- [x] a\n'
+  "$AC"$'<pre>one</pre>\n\n`<pre>`\n- [ ] a\n' \
+  "$AC"$'<pre>one</pre>\n\n`<pre>`\n- [x] a\n'
 
 # A setext title is a paragraph of its own: after a blank line, a heading or the
 # start of the body. Anywhere else it never starts a section, but it still ends one.
@@ -266,6 +266,76 @@ check heading-twice-ticks-the-first-only \
   "$AC"$'- [ ] a\n### Other\n'"$AC"$'- [ ] b\n' \
   "$AC"$'- [x] a\n### Other\n'"$AC"$'- [ ] b\n'
 
+# A fence closes on its own character, at least as long, indented at most three
+# spaces; a closer-looking line indented four or more is content. When the opener
+# was indented or came after a list marker the closer's indent cannot be known, so
+# such a line stops the ticking instead.
+check closer-indented-four-is-content-in-a-top-level-fence \
+  $'## Acceptance criteria\n```md\n    ```\n- [ ] fake\n```\n- [ ] real\n' \
+  $'## Acceptance criteria\n```md\n    ```\n- [ ] fake\n```\n- [x] real\n'
+
+check closer-with-a-tab-is-content-in-a-top-level-fence \
+  "$AC"$'```\n\t```\n- [ ] fake\n```\n- [ ] real\n' \
+  "$AC"$'```\n\t```\n- [ ] fake\n```\n- [x] real\n'
+
+check closer-indented-three-closes-a-top-level-fence \
+  "$AC"$'```\n   ```\n- [ ] x\n' \
+  "$AC"$'```\n   ```\n- [x] x\n'
+
+check closer-indented-four-after-a-list-marker-stops-ticking \
+  "$AC"$'- [ ] a\n- ```\n    ```\n- [ ] b\n```\n- [ ] c\n' \
+  "$AC"$'- [x] a\n- ```\n    ```\n- [ ] b\n```\n- [ ] c\n'
+
+check closer-indented-four-after-an-indented-opener-stops-ticking \
+  "$AC"$'- [ ] a\n  ```\n    ```\n- [ ] b\n' \
+  "$AC"$'- [x] a\n  ```\n    ```\n- [ ] b\n'
+
+# Other HTML blocks: a line that starts with a tag hides the lines up to the next
+# blank line. A heading inside one still ends a section but cannot start one.
+check html-block-hides-boxes-until-a-blank-line \
+  "$AC"$'<div>\n- [ ] x\n</div>\n\n- [ ] y\n' \
+  "$AC"$'<div>\n- [ ] x\n</div>\n\n- [x] y\n'
+
+check details-then-a-blank-line-then-a-list-is-ticked \
+  "$AC"$'<details>\n<summary>s</summary>\n\n- [ ] a\n- [ ] b\n\n</details>\n' \
+  "$AC"$'<details>\n<summary>s</summary>\n\n- [x] a\n- [x] b\n\n</details>\n'
+
+check heading-inside-an-html-block-cannot-start-the-section \
+  $'<div>\n## Acceptance criteria\n\n- [ ] a\n' \
+  $'<div>\n## Acceptance criteria\n\n- [ ] a\n' 'Acceptance criteria' 3
+
+check heading-inside-an-html-block-still-ends-the-section \
+  "$AC"$'- [ ] a\n<div>\n## Other\n\n- [ ] no\n' \
+  "$AC"$'- [x] a\n<div>\n## Other\n\n- [ ] no\n'
+
+# A byte-order mark counts on the first line only.
+check byte-order-mark-mid-body-is-not-a-box-prefix \
+  "$AC"$'- [ ] a\n\xef\xbb\xbf- [ ] b\n' \
+  "$AC"$'- [x] a\n\xef\xbb\xbf- [ ] b\n'
+
+check byte-order-mark-mid-body-is-not-a-heading \
+  $'x\n\xef\xbb\xbf### Acceptance criteria\n- [ ] a\n' \
+  $'x\n\xef\xbb\xbf### Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 3
+
+# A line that begins with a region opener may end a section but not start one.
+check comment-glued-to-a-heading-cannot-start-the-section \
+  $'<!-- x -->## Acceptance criteria\n- [ ] a\n' \
+  $'<!-- x -->## Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 3
+
+check comment-glued-to-a-heading-still-ends-the-section \
+  "$AC"$'- [ ] a\n<!-- x -->## Other\n- [ ] b\n' \
+  "$AC"$'- [x] a\n<!-- x -->## Other\n- [ ] b\n'
+
+# Left alone on purpose: + bullets, numbered items, blockquotes, a marker after an
+# unbalanced backtick (a comment may open, which stops the ticking).
+check plus-numbered-and-quoted-boxes-are-left-alone \
+  "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n- [ ] real\n' \
+  "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n- [x] real\n'
+
+check marker-after-an-unbalanced-backtick-opens-a-comment \
+  "$AC"$'- [ ] a\nlone ` then <!--\n- [ ] x\n-->\n- [ ] y\n' \
+  "$AC"$'- [x] a\nlone ` then <!--\n- [ ] x\n-->\n- [ ] y\n'
+
 # --- the GitHub path, against a fake gh ---------------------------------
 
 have_jq=0
@@ -289,14 +359,20 @@ fake_graph_page() {
 }
 fake_graph() { fake_graph_page 1 "$@"; }
 
-# fake_issue NUMBER STATE BODY [SUFFIX]
+# fake_issue NUMBER STATE BODY [SUFFIX]. A closed issue is closed as completed 30
+# seconds after the merge unless REASON ("null" for none) or CLOSED_AT say otherwise.
 fake_issue() {
-  jq -n --arg s "$2" --arg b "$3" '{state: $s, body: $b}' > "$fake/issue-$1${4:+.$4}.json"
+  local closed_at="${CLOSED_AT-2026-11-28T12:00:30Z}" reason="${REASON-completed}"
+  [ "$2" != open ] || { closed_at=null; reason=null; }
+  jq -n --arg s "$2" --arg b "$3" --arg r "$reason" --arg c "$closed_at" \
+    '{state: $s, body: $b, state_reason: (if $r == "null" then null else $r end), closed_at: (if $c == "null" then null else $c end)}' \
+    > "$fake/issue-$1${4:+.$4}.json"
 }
 
 run_tick() {
   tick_rc=0
-  tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" MERGED="${MERGED:-true}" HEAD_REPO="${HEAD_REPO-o/r}" \
+  tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_PR=7 MERGED="${MERGED:-true}" HEAD_REPO="${HEAD_REPO-o/r}" \
+    MERGED_AT="${MERGED_AT-2026-11-28T12:00:00Z}" \
     PR_NUMBER=7 REPO=o/r HEADING="${TICK_HEADING-Acceptance criteria}" RETRY_DELAY=0 GITHUB_OUTPUT="$fake/out" \
     bash "$here/tick-criteria.sh" 2>&1)" || tick_rc=$?
 }
@@ -397,7 +473,7 @@ else
   # A null body is an empty body: no section.
   fake_new
   fake_graph 71:o/r
-  jq -n '{state: "closed", body: null}' > "$fake/issue-71.json"
+  jq -n '{state: "closed", state_reason: "completed", closed_at: "2026-11-28T12:00:30Z", body: null}' > "$fake/issue-71.json"
   run_tick
   expect_exit null-body-exits-0 0
   expect_line null-body-line "#71: no \"Acceptance criteria\" section"
@@ -458,6 +534,48 @@ else
   run_tick
   expect_output issue-closed-after-a-retry-is-edited "41"
   expect_patch_body issue-closed-after-a-retry-body 41 $'### Acceptance criteria\n- [x] a\n'
+
+  # An issue this merge did not close is left alone: closed as not planned, closed
+  # before the merge (beyond the 60 s slack), or with times that cannot be compared.
+  fake_new
+  fake_graph 81:o/r 82:o/r 83:o/r 84:o/r 85:o/r 86:o/r
+  body=$'### Acceptance criteria\n- [ ] a\n'
+  REASON=not_planned fake_issue 81 closed "$body"
+  CLOSED_AT=2026-11-28T11:50:00Z fake_issue 82 closed "$body"
+  CLOSED_AT=2026-11-28T11:59:30Z fake_issue 83 closed "$body"
+  CLOSED_AT=null fake_issue 84 closed "$body"
+  CLOSED_AT=garbage fake_issue 85 closed "$body"
+  REASON=null fake_issue 86 closed "$body"
+  run_tick
+  expect_exit not-closed-by-this-merge-exits-0 0
+  expect_line not-planned-line "#81: skipped (closed as not planned)"
+  expect_line closed-before-line "#82: skipped (closed before this merge)"
+  expect_line closed-within-the-slack-is-edited "#83: edited"
+  expect_line missing-close-time-line "#84: skipped (cannot compare the close time with the merge time)"
+  expect_line unparsable-close-time-line "#85: skipped (cannot compare the close time with the merge time)"
+  expect_line no-reason-line "#86: skipped (not closed as completed)"
+  expect_output only-the-issue-within-the-slack-is-edited "83"
+  for n in 81 82 84 85 86; do expect_no_patch "issue-$n-is-not-patched" "$n"; done
+
+  fake_new
+  fake_graph 87:o/r
+  fake_issue 87 closed $'### Acceptance criteria\n- [ ] a\n'
+  MERGED_AT= run_tick
+  expect_line missing-merge-time-line "#87: skipped (cannot compare the close time with the merge time)"
+  expect_no_patch missing-merge-time-is-not-patched 87
+
+  # A failure with no error line of its own is still named: unreadable JSON, and a
+  # re-read that fails just before the write.
+  fake_new
+  fake_graph 91:o/r 92:o/r
+  printf '%s' 'not json' > "$fake/issue-91.json"
+  fake_issue 92 closed $'### Acceptance criteria\n- [ ] a\n'
+  : > "$fake/fail-get-92.2"
+  run_tick
+  expect_exit unreadable-json-and-failed-reread-exit-1 1
+  expect_line unreadable-json-is-named "::error::#91: could not read the state of the issue"
+  expect_line failed-reread-is-named "::error::#92: could not re-read the issue before editing"
+  expect_no_patch failed-reread-is-not-patched 92
 
   # No closing issues at all.
   fake_new

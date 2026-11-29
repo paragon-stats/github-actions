@@ -20,11 +20,18 @@
 #     indented by at most 3 spaces or after list markers, so a fence inside a list
 #     item is seen; a backtick fence whose info string holds a backtick is an
 #     inline span and opens nothing. It closes on the same character, at least as
-#     long, with only whitespace after it; unclosed, it runs to the end. A
-#     fence-looking line indented 4 or more columns with no list marker is indented
+#     long, with only whitespace after it, indented at most 3 spaces; unclosed, it
+#     runs to the end. A closer-looking line indented 4 or more is content of a
+#     fence opened at column 0, and stops the ticking when the opener was indented
+#     or after a list marker (the closer's indent cannot be known there).
+#     A fence-looking line indented 4 or more columns with no list marker is indented
 #     code or a fence in a list item whose content indent is not tracked: it is not
 #     taken as a fence, and nothing is ticked after it (a guessed fence could be
 #     "closed" by a later real one and invert the state).
+#   - Any other HTML block (a line starting, after up to 3 spaces, with < and a
+#     letter or /) hides its lines up to the next blank line. A heading inside one,
+#     or glued after a comment or block opener, may end a section, never start one.
+#   - A byte-order mark is kept and ignored on the first line of the body only.
 #   - HTML comments and <pre>, <script>, <style> and <textarea> blocks hide their
 #     content, and so does a line holding any part of one (a heading on it still
 #     counts). Markers inside an inline code span are ignored. A block that is not
@@ -43,8 +50,12 @@ binmode STDIN;
 binmode STDOUT;
 
 my @lines = <STDIN>;
+my $bom = '';
+$bom = $1 if @lines && $lines[0] =~ s/^(\xEF\xBB\xBF)//;
+print $bom;
 my ($in_section, $done, $found) = (0, 0, 0);
-my ($fence_char, $fence_len) = ('', 0);
+my ($fence_char, $fence_len, $fence_listy) = ('', 0, 0);
+my $html_block = 0;
 my ($region, $region_stops) = ('', 0);
 my $prev = 'start';    # start, blank, heading or other: what the previous line was
 
@@ -76,13 +87,17 @@ my $tag_end = qr/(?=[\s>\/]|$)/;
 for my $i (0 .. $#lines) {
     my $line = $lines[$i];
     (my $text = $line) =~ s/[\r\n]+\z//;
-    $text =~ s/^\xEF\xBB\xBF// if $i == 0;
 
     if ($fence_len) {
-        my $close = qr/^[ \t]*(?:\Q$fence_char\E){$fence_len,}[ \t]*$/;
-        if ($text =~ $close) {
-            $fence_len = 0;
-            $prev = 'blank';
+        if ($text =~ /^([ \t]*)(?:\Q$fence_char\E){$fence_len,}[ \t]*$/) {
+            my $indent = $1;
+            if ($indent !~ /^(?: {4}|[ \t]*\t)/) {
+                $fence_len = 0;
+                $prev = 'blank';
+            }
+            elsif ($fence_listy) {
+                ($in_section, $done) = (0, 1);
+            }
         }
         print $line;
         next;
@@ -102,6 +117,12 @@ for my $i (0 .. $#lines) {
         next;
     }
 
+    my $orig = $text;
+    my $in_html = $html_block;
+    if ($html_block && $text !~ /\S/) {
+        $html_block = 0;
+        $in_html = 0;
+    }
     my $has_region = 0;
     my $probe = nocode($text);
     if ($probe =~ /<!--|<$tags$tag_end/) {
@@ -122,6 +143,9 @@ for my $i (0 .. $#lines) {
         $text = $clean;
     }
 
+    # A heading inside an HTML block, or glued after a comment or block opener, may
+    # end a section but never starts one.
+    my $can_start = !$in_html && !($has_region && $orig =~ /^[ \t]*(?:<!--|<$tags$tag_end)/);
     my $kind = $text =~ /\S/ ? 'other' : 'blank';
     $kind = 'heading' if $text =~ $underline;
     if ($text =~ /^([ \t]*)((?:(?:[-*+]|\d+[.)])[ \t]+)*)(`{3,}|~{3,})(.*)$/
@@ -132,21 +156,23 @@ for my $i (0 .. $#lines) {
         }
         else {
             ($fence_char, $fence_len) = (substr($fence, 0, 1), length $fence);
+            $fence_listy = ($markers ne '' || $indent ne '') ? 1 : 0;
         }
     }
     elsif ($text =~ /^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/) {
-        heading($1, 1);
+        heading($1, $can_start);
         $kind = 'heading';
     }
     elsif ($text =~ /\S/ && $text !~ /^(?: {4}|\t)/ && $text !~ $list_start
         && $text !~ /^ {0,3}>/ && $text !~ $underline
         && $i < $#lines && do { (my $next = $lines[$i + 1]) =~ s/[\r\n]+\z//; $next =~ $underline }) {
-        heading($text, $prev =~ /^(?:start|blank|heading)$/ ? 1 : 0);
+        heading($text, $can_start && $prev =~ /^(?:start|blank|heading)$/ ? 1 : 0);
         $kind = 'heading';
     }
-    elsif ($in_section && !$has_region) {
-        $line =~ s/^((?:\xEF\xBB\xBF)?[ ]{0,3}[-*][ \t]+)\[ \](?=[ \t\r\n]|\z)/$1\[x\]/;
+    elsif ($in_section && !$has_region && !$in_html) {
+        $line =~ s/^([ ]{0,3}[-*][ \t]+)\[ \](?=[ \t\r\n]|\z)/$1\[x\]/;
     }
+    $html_block = 1 if !$in_html && $region eq '' && $orig =~ /^ {0,3}<[A-Za-z\/]/;
     $prev = $kind;
     print $line;
 }

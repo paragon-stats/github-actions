@@ -32,6 +32,7 @@ runs:
         REPO: ${{ github.repository }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         MERGED: ${{ github.event.pull_request.merged }}
+        MERGED_AT: ${{ github.event.pull_request.merged_at }}
         # A fork's pull_request token is read-only whatever the workflow grants;
         # empty (a deleted fork) or another repository means no ticking.
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}

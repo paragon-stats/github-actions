@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Ticks the acceptance-criteria boxes of every issue a merged pull request
 # closes. Inputs arrive as env: GH_TOKEN, REPO (owner/name), PR_NUMBER, MERGED,
-# HEAD_REPO (the head repository's full name; empty when it is gone), HEADING. Prints one line per issue and appends `edited` to
-# $GITHUB_OUTPUT. One issue failing does not stop the others; the exit is then 1.
+# HEAD_REPO (the head repository's full name; empty when it is gone), MERGED_AT
+# (the merge time, ISO 8601), HEADING. Prints one line per issue and appends
+# `edited` to $GITHUB_OUTPUT. One issue failing does not stop the others; the exit is then 1.
 set -euo pipefail
 
 : "${GITHUB_OUTPUT:=/dev/stdout}"
@@ -30,6 +31,12 @@ if [ "${HEAD_REPO,,}" != "${REPO,,}" ]; then
   exit 0
 fi
 
+# The merge time, in epoch seconds; empty when MERGED_AT is missing or unparsable.
+merged_s="$(jq -nr --arg t "${MERGED_AT:-}" '$t | fromdateiso8601')" || merged_s=""
+# An issue this merge closed is closed at the merge; a minute of slack covers
+# clock skew and rounding between the two timestamps.
+SLACK=60
+
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 owner="${REPO%%/*}"
 name="${REPO#*/}"
@@ -39,13 +46,14 @@ edited=""
 
 # Runs inside an `if`, where `set -e` is off: every step returns on failure itself.
 tick_issue() {
-  local number="$1" attempt=1 state rc=0
+  local number="$1" attempt=1 state reason closed_s rc=0
   while :; do
     if ! gh api "repos/$REPO/issues/$number" > "$work/issue.json"; then
       echo "::error::#$number: could not read the issue"
       return 1
     fi
-    state="$(jq -r .state "$work/issue.json")" || return 1
+    state="$(jq -r .state "$work/issue.json")" \
+      || { echo "::error::#$number: could not read the state of the issue"; return 1; }
     [ "$state" = "closed" ] && break
     if [ "$attempt" -ge "$TRIES" ]; then
       echo "#$number: skipped (still open)"
@@ -54,8 +62,33 @@ tick_issue() {
     attempt=$((attempt + 1))
     sleep "$RETRY_DELAY"
   done
+  # Closed is not enough: it must be this merge that closed it as completed. An
+  # issue closed earlier, or as not planned, and only named by "Closes #N" is left.
+  reason="$(jq -r '.state_reason // ""' "$work/issue.json")" \
+    || { echo "::error::#$number: could not read the state of the issue"; return 1; }
+  case "$reason" in
+    completed) ;;
+    not_planned)
+      echo "#$number: skipped (closed as not planned)"
+      return 0
+      ;;
+    *)
+      echo "#$number: skipped (not closed as completed)"
+      return 0
+      ;;
+  esac
+  closed_s="$(jq -r '.closed_at | fromdateiso8601' "$work/issue.json")" || closed_s=""
+  if [ -z "$merged_s" ] || [ -z "$closed_s" ]; then
+    echo "#$number: skipped (cannot compare the close time with the merge time)"
+    return 0
+  fi
+  if [ "$closed_s" -lt $((merged_s - SLACK)) ]; then
+    echo "#$number: skipped (closed before this merge)"
+    return 0
+  fi
   # jq -j writes the body without the trailing newline `--jq` would add.
-  jq -j '.body // ""' "$work/issue.json" > "$work/body.md" || return 1
+  jq -j '.body // ""' "$work/issue.json" > "$work/body.md" \
+    || { echo "::error::#$number: could not read the body of the issue"; return 1; }
   HEADING="$HEADING" perl "$here/tick.pl" < "$work/body.md" > "$work/new.md" || rc=$?
   case "$rc" in
     0) ;;
@@ -73,7 +106,8 @@ tick_issue() {
     return 0
   fi
   # Narrow the read-modify-write window: write only over the body that was read.
-  gh api "repos/$REPO/issues/$number" | jq -j '.body // ""' > "$work/again.md" || return 1
+  gh api "repos/$REPO/issues/$number" | jq -j '.body // ""' > "$work/again.md" \
+    || { echo "::error::#$number: could not re-read the issue before editing"; return 1; }
   if ! cmp -s "$work/body.md" "$work/again.md"; then
     echo "#$number: skipped (body changed since it was read)"
     return 0
