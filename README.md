@@ -145,55 +145,30 @@ provable by those checks, so the merge is the proof.
   closing, so an open issue is re-read up to three times, five seconds apart,
   before it is skipped.
 - **Section:** the heading named by `heading` (default `Acceptance criteria`),
-  matched case-insensitively at any heading level (ATX or setext), up to the next
-  heading of any level or the end of the body. Only the first section with that
-  heading is ticked. Inside it `- [ ]` and `* [ ]` become `- [x]` and `* [x]`
-  when whitespace or the end of the line follows the box. Other sections, such as
-  "TDD Requirements", are untouched, and so is everything else in the body, line
+  matched case-insensitively at any heading level, up to the next heading or the
+  end of the body. Only the first section with that heading is considered, and
+  within it only lines that start, with no indentation, with `- [ ] ` or `* [ ] `
+  (or the box alone at the end of the line) are ticked. Other sections, such as
+  "TDD Requirements", are untouched, and so is every other byte of the body, line
   endings and a byte-order mark included. An issue whose body does not change is
   not edited, and one whose body changed between the read and the write is
-  skipped.
-- **When in doubt, no tick.** The text is not parsed as full CommonMark; where a
-  line could be code or hidden, nothing is ticked.
-  - A box is never ticked inside a fenced code block (`` ``` `` or `~~~`, matched
-    by character and length; unclosed runs to the end), or when indented four or
-    more spaces or by a tab (indented code, so nested boxes that deep are left
-    alone). Only a fence at column 0 is tracked. It closes on the same character,
-    at least as long, indented at most three spaces; a closer-looking line
-    indented four or more is content.
-  - The tool gives up rather than model more Markdown: nothing more is ticked
-    from a fence-looking line that is indented or after a list marker (its end
-    depends on list nesting and dedents, so a fence inside a list item stops the
-    ticking), from a fence-looking line inside an HTML block or on a line that
-    held a comment or block tag (the pairing of fences would be unknowable), and
-    from a line of only `=` signs, one or two hyphens, a lone hyphen or an
-    indented `---` that does not underline a plain text line (only a `---` of
-    three or more hyphens at column 0 is a thematic break). The box right above
-    such a line is not ticked either, since the line would underline its list
-    item. If that happens before the section has
-    started, the whole body is left alone (`skipped (ambiguous Markdown before the
-    section)`).
-  - HTML comments and `<pre>`, `<script>`, `<style>` and `<textarea>` blocks hide
-    their content, as does a line holding any part of one; markers inside an
-    inline code span are ignored, but a marker after an unbalanced backtick
-    counts, so a comment may open there. An unclosed block hides the rest of the
-    body. Once a comment that began inside the section ends, nothing more is
-    ticked, so a commented example at the top of the section also stops the
-    ticking after it (the cost of not trusting where the comment ended).
-  - Any other HTML block (a line that starts, after up to three spaces, with `<`
-    and a letter or `/`) hides its lines up to the next blank line, so boxes in
-    `<div>` are left alone while `<details>`, a blank line and a list tick. A
-    heading inside an HTML block, or glued after a comment or block opener, may
-    end a section but never starts one.
-  - Only `-` and `*` bullets are boxes: `+` bullets, numbered items and boxes in a
-    blockquote are never ticked. A byte-order mark counts on the first line of the
-    body only.
-  - A `---` or `===` right under a text line is a setext heading and ends the
-    section. A setext title can start the section only after a blank line, a
-    heading or the start of the body, and never when it is a list item. A `---`
-    after a blank line or a list item is a thematic break and does not end it.
-  - An empty `heading` input is refused (exit 2), since it would match an empty
-    heading.
+  skipped. An empty `heading` input is refused (exit 2), since it would match an
+  empty heading.
+- **Proof by GitHub's renderer.** The edit is made without reading Markdown: a
+  fence, an HTML block, a comment or a setext heading is not recognised, on
+  purpose. Instead GitHub's own renderer (`POST /markdown`, `mode=gfm`) renders the
+  body before and after the edit, and the edit is written only when the two
+  documents are identical except that exactly as many task checkboxes became
+  checked as lines were changed, every one of them under a heading whose text is
+  the `heading` input, with no checkbox lost or gained. A box that GitHub does not
+  show as a task item (in a code block, an HTML block or a comment) changes the
+  rendered text or nothing at all, so the edit is refused; so is a box that the
+  renderer places under another heading, such as one after a setext heading
+  (`Title` over `---`). A box that is a task item but is indented, nested, in a
+  blockquote or after a `+` bullet is simply not matched by the edit and stays
+  unticked.
+- **Cost:** two extra API calls per issue that has something to tick (the render
+  of the old and of the new body), none otherwise.
 - **Forks:** on a `pull_request` from a fork the token is read-only, so when the
   head repository is not this repository (a deleted fork counts, its head
   repository is gone) the action exits 0 with a line saying criteria were not
@@ -205,8 +180,15 @@ provable by those checks, so the merge is the proof.
 - **Log:** one line per issue: `edited`, `already ticked`, `no "<heading>"
   section`, `skipped (other repository: ...)`, one of the `skipped (...)` lines
   above for an issue this merge did not close, or `skipped (body changed since it
-  was read)`; and `pull request #N closes no issues` when it has none.
+  was read)`; and `pull request #N closes no issues` when it has none. An issue
+  whose edit the renderer does not show as only ticked boxes of the section is
+  left alone with the annotation `::warning::#N: skipped (GitHub does not render
+  the edit as only ticked boxes in the section)` and a line giving the reason; it
+  is a skip, not a failure, so the step still passes. A render call that fails is
+  an error for that issue (`could not render the issue body`) and fails the step.
 - **Permissions:** the token needs `issues: write` and `pull-requests: read`.
+  The render call needs nothing more: `POST /markdown` takes no permission and
+  works even without a token. It counts against the token's rate limit.
 - **Output:** `edited`, the comma-separated numbers of the issues edited.
 
 ```yaml

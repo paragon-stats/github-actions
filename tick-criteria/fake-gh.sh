@@ -8,7 +8,13 @@
 #   fail-get-N          present: reading issue N fails; fail-get-N.C fails only
 #                       the C-th read
 #   fail-N              present: the PATCH of issue N fails
-# A PATCH payload is recorded in patch-N.json. A call that real gh or the action
+#   fail-render         present: the markdown call fails
+# POST markdown serves the HTML that $FAKE_RENDERS (a directory) holds for the
+# posted text: <case>.<old|new>.md is a body, <case>.<old|new>.html what GitHub
+# rendered for it (recorded live by fixtures/record.sh). It must be sent as
+# `--input -` JSON with mode "gfm", context $FAKE_REPO and a string text, and with
+# no -f/-F fields; a text with no recorded render fails. Each call is counted in
+# renders. A PATCH payload is recorded in patch-N.json. A call that real gh or the action
 # would get wrong fails, so the tests catch a broken call: GraphQL without
 # --paginate, $endCursor, pageInfo { hasNextPage endCursor } or
 # closingIssuesReferences, or without owner, name and -F pr matching
@@ -26,6 +32,7 @@ name=""
 pr=""
 input=""
 paginate=0
+fields=0
 shift # api
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,6 +45,7 @@ while [ $# -gt 0 ]; do
         -f:name=*) name="${2#name=}" ;;
         -F:pr=*) pr="${2#pr=}" ;;
       esac
+      fields=$((fields + 1))
       shift 2
       ;;
     --input) input="$2"; shift 2 ;;
@@ -62,6 +70,25 @@ case "$target" in
     for page in "$dir"/graphql.*.json; do
       jq -r "$jqexpr" "$page"
     done
+    ;;
+  markdown)
+    [ "$method" = POST ] || die "markdown call is not a POST"
+    [ "$input" = "-" ] || die "markdown call without --input - (the text must come through stdin)"
+    [ "$fields" = 0 ] || die "markdown call with -f/-F fields (they would go to the query string)"
+    cat > "$dir/render-request.json"
+    [ "$(jq -r '.mode // ""' "$dir/render-request.json")" = gfm ] || die "markdown call without mode=gfm"
+    [ "$(jq -r '.context // ""' "$dir/render-request.json")" = "$FAKE_REPO" ] || die "markdown call without context=$FAKE_REPO"
+    [ "$(jq -r '.text | type' "$dir/render-request.json")" = string ] || die "markdown call without a text"
+    echo x >> "$dir/renders"
+    [ ! -e "$dir/fail-render" ] || die "HTTP 500 rendering"
+    jq -j .text "$dir/render-request.json" > "$dir/render-text"
+    for body in "$FAKE_RENDERS"/*.md; do
+      if cmp -s "$body" "$dir/render-text"; then
+        cat "${body%.md}.html"
+        exit 0
+      fi
+    done
+    die "no recorded render for this text"
     ;;
   "repos/$FAKE_REPO/issues/"*)
     n="${target##*/}"

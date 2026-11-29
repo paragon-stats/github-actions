@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Ticks the acceptance-criteria boxes of every issue a merged pull request
-# closes. Inputs arrive as env: GH_TOKEN, REPO (owner/name), PR_NUMBER, MERGED,
+# closes. candidate.pl makes a deliberately simple edit; proof.pl accepts it only
+# when GitHub's renderer shows it as nothing but ticked boxes of the section.
+# Inputs arrive as env: GH_TOKEN, REPO (owner/name), PR_NUMBER, MERGED,
 # HEAD_REPO (the head repository's full name; empty when it is gone), MERGED_AT
 # (the merge time, ISO 8601), HEADING. Prints one line per issue and appends
 # `edited` to $GITHUB_OUTPUT. One issue failing does not stop the others; the exit is then 1.
@@ -44,9 +46,16 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 edited=""
 
+# render FILE OUT: GitHub's HTML for the Markdown in FILE. The text goes through
+# stdin as JSON, never as an argument, so any content is safe.
+render() {
+  jq -Rs --arg c "$REPO" '{text: ., mode: "gfm", context: $c}' < "$1" \
+    | gh api -X POST markdown --input - > "$2"
+}
+
 # Runs inside an `if`, where `set -e` is off: every step returns on failure itself.
 tick_issue() {
-  local number="$1" attempt=1 state reason closed_s rc=0
+  local number="$1" attempt=1 state reason closed_s changed why rc=0
   while :; do
     if ! gh api "repos/$REPO/issues/$number" > "$work/issue.json"; then
       echo "::error::#$number: could not read the issue"
@@ -89,24 +98,29 @@ tick_issue() {
   # jq -j writes the body without the trailing newline `--jq` would add.
   jq -j '.body // ""' "$work/issue.json" > "$work/body.md" \
     || { echo "::error::#$number: could not read the body of the issue"; return 1; }
-  HEADING="$HEADING" perl "$here/tick.pl" < "$work/body.md" > "$work/new.md" || rc=$?
+  changed="$(HEADING="$HEADING" perl "$here/candidate.pl" "$work/new.md" < "$work/body.md")" || rc=$?
   case "$rc" in
     0) ;;
     3)
       echo "#$number: no \"$HEADING\" section"
       return 0
       ;;
-    5)
-      echo "#$number: skipped (ambiguous Markdown before the section)"
-      return 0
-      ;;
     *)
-      echo "::error::#$number: tick.pl failed with exit $rc"
+      echo "::error::#$number: candidate.pl failed with exit $rc"
       return 1
       ;;
   esac
   if cmp -s "$work/body.md" "$work/new.md"; then
     echo "#$number: already ticked"
+    return 0
+  fi
+  # The candidate edit knows no Markdown. GitHub's renderer decides whether it
+  # ticked only task boxes of the section; if not, the issue is left alone.
+  render "$work/body.md" "$work/old.html" && render "$work/new.md" "$work/new.html" \
+    || { echo "::error::#$number: could not render the issue body"; return 1; }
+  if ! why="$(perl "$here/proof.pl" "$HEADING" "$changed" "$work/old.html" "$work/new.html" 2>&1)"; then
+    echo "::warning::#$number: skipped (GitHub does not render the edit as only ticked boxes in the section)"
+    echo "#$number: $why"
     return 0
   fi
   # Narrow the read-modify-write window: write only over the body that was read.

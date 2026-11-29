@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Tests for tick.pl (the text transform) and tick-criteria.sh (the GitHub path,
-# against a fake `gh` that serves canned responses). Transform cases are: name,
-# input body, expected body, heading, expected exit. Strings are $'..' so \r and
-# \n are real bytes, and every comparison is byte for byte. The GitHub cases need
-# jq: they are skipped with a message when it is missing, unless CI is true or 1.
+# Tests for candidate.pl (the simple edit), proof.pl (the check against GitHub's
+# rendering) and tick-criteria.sh (the GitHub path, against a fake `gh`). Edit
+# cases are: name, input body, expected body, expected line count, heading,
+# expected exit. Strings are $'..' so \r and \n are real bytes, and every
+# comparison is byte for byte. The render cases use HTML recorded from the live
+# endpoint (fixtures/, made-up bodies; fixtures/record.sh re-records them). The
+# cases that need jq are skipped with a message when it is missing, unless CI is
+# true or 1.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fixtures="$here/fixtures"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 rc=0
@@ -15,14 +19,14 @@ pass() { echo "OK: $1"; }
 fail() { echo "::error::$1"; rc=1; }
 
 check() {
-  local name="$1" input="$2" expected="$3" heading="${4-Acceptance criteria}" want_exit="${5:-0}" got=0
+  local name="$1" input="$2" expected="$3" want_count="$4" heading="${5-Acceptance criteria}" want_exit="${6:-0}" got=0 count
   printf '%s' "$input" > "$work/in"
   printf '%s' "$expected" > "$work/want"
-  HEADING="$heading" perl "$here/tick.pl" < "$work/in" > "$work/out" || got=$?
-  if [ "$got" = "$want_exit" ] && cmp -s "$work/out" "$work/want"; then
+  count="$(HEADING="$heading" perl "$here/candidate.pl" "$work/out" < "$work/in")" || got=$?
+  if [ "$got" = "$want_exit" ] && [ "$count" = "$want_count" ] && cmp -s "$work/out" "$work/want"; then
     pass "$name"
   else
-    fail "$name: exit $got (want $want_exit) or output differs"
+    fail "$name: exit $got (want $want_exit), count $count (want $want_count) or output differs"
     diff <(od -c "$work/want") <(od -c "$work/out") || true
   fi
 }
@@ -31,386 +35,117 @@ AC=$'### Acceptance criteria\n'
 
 check all-unticked \
   $'## Objective\nx\n\n### Acceptance criteria\n\n- [ ] one\n- [ ] two\n\n### Out of scope\n- [ ] untouched\n' \
-  $'## Objective\nx\n\n### Acceptance criteria\n\n- [x] one\n- [x] two\n\n### Out of scope\n- [ ] untouched\n'
+  $'## Objective\nx\n\n### Acceptance criteria\n\n- [x] one\n- [x] two\n\n### Out of scope\n- [ ] untouched\n' 2
 
 check some-ticked \
   $'### Acceptance criteria\n- [x] done\n- [ ] todo\n- [X] Done too\n' \
-  $'### Acceptance criteria\n- [x] done\n- [x] todo\n- [X] Done too\n'
+  $'### Acceptance criteria\n- [x] done\n- [x] todo\n- [X] Done too\n' 1
+
+check already-ticked \
+  $'### Acceptance criteria\n- [x] a\n- [X] b\n' \
+  $'### Acceptance criteria\n- [x] a\n- [X] b\n' 0
 
 check no-section \
-  $'### TDD Requirements\n- [ ] a\n' \
-  $'### TDD Requirements\n- [ ] a\n' 'Acceptance criteria' 3
+  $'### Objective\n- [ ] a\n' \
+  $'### Objective\n- [ ] a\n' 0 'Acceptance criteria' 3
 
-check second-checkbox-section-untouched \
-  $'### TDD Requirements\n- [ ] before\n### Acceptance criteria\n- [ ] in\n### TDD Requirements\n- [ ] after\n' \
-  $'### TDD Requirements\n- [ ] before\n### Acceptance criteria\n- [x] in\n### TDD Requirements\n- [ ] after\n'
+check empty-body '' '' 0 'Acceptance criteria' 3
 
-check section-last-no-final-newline \
-  $'### Deliverables\n- [ ] d\n\n### Acceptance criteria\n- [ ] last' \
-  $'### Deliverables\n- [ ] d\n\n### Acceptance criteria\n- [x] last'
+check second-section-untouched \
+  $'### Acceptance criteria\n- [ ] a\n### TDD Requirements\n- [ ] b\n' \
+  $'### Acceptance criteria\n- [x] a\n### TDD Requirements\n- [ ] b\n' 1
 
-check crlf \
-  $'### Acceptance criteria\r\n\r\n- [ ] one\r\n- [ ] two\r\n\r\n### Other\r\n- [ ] no\r\n' \
-  $'### Acceptance criteria\r\n\r\n- [x] one\r\n- [x] two\r\n\r\n### Other\r\n- [ ] no\r\n'
+check only-the-first-section-with-the-heading \
+  $'### Acceptance criteria\n- [ ] a\n### Other\n### Acceptance criteria\n- [ ] b\n' \
+  $'### Acceptance criteria\n- [x] a\n### Other\n### Acceptance criteria\n- [ ] b\n' 1
+
+check section-last-without-final-newline \
+  $'### Acceptance criteria\n- [ ] a\n- [ ] b' \
+  $'### Acceptance criteria\n- [x] a\n- [x] b' 2
+
+check box-alone-at-the-end-of-the-last-line \
+  $'### Acceptance criteria\n- [ ]' \
+  $'### Acceptance criteria\n- [x]' 1
+
+check star-bullets \
+  "$AC"$'* [ ] a\n- [ ] b\n* [ ]\n' \
+  "$AC"$'* [x] a\n- [x] b\n* [x]\n' 3
+
+check crlf-is-kept \
+  $'### Acceptance criteria\r\n- [ ] a\r\n- [ ] b\r\n\r\n### Other\r\n- [ ] c\r\n' \
+  $'### Acceptance criteria\r\n- [x] a\r\n- [x] b\r\n\r\n### Other\r\n- [ ] c\r\n' 2
+
+check crlf-box-alone-at-the-end-of-the-line \
+  "$AC"$'- [ ]\r\n' \
+  "$AC"$'- [x]\r\n' 1
+
+check mixed-line-endings-are-kept \
+  $'### Acceptance criteria\r\n- [ ] a\n- [ ] b\r\n' \
+  $'### Acceptance criteria\r\n- [x] a\n- [x] b\r\n' 2
+
+check byte-order-mark-is-kept \
+  $'\xEF\xBB\xBF### Acceptance criteria\n- [ ] a\n' \
+  $'\xEF\xBB\xBF### Acceptance criteria\n- [x] a\n' 1
 
 check special-characters \
-  $'### Acceptance criteria\n- [ ] `a` and $HOME and "q" and \'s\' | pipe \\ back $(x)\n' \
-  $'### Acceptance criteria\n- [x] `a` and $HOME and "q" and \'s\' | pipe \\ back $(x)\n'
+  "$AC"$'- [ ] say "hi" \\ $HOME `x` | y \'z\' <b> &amp; \xC3\xA9\n' \
+  "$AC"$'- [x] say "hi" \\ $HOME `x` | y \'z\' <b> &amp; \xC3\xA9\n' 1
 
-# Decision: a line inside a fenced code block is an example, not a criterion.
-check fenced-block-left-alone \
-  $'### Acceptance criteria\n- [ ] real\n```md\n- [ ] example\n```\n- [ ] also real\n~~~\n- [ ] tilde example\n~~~\n' \
-  $'### Acceptance criteria\n- [x] real\n```md\n- [ ] example\n```\n- [x] also real\n~~~\n- [ ] tilde example\n~~~\n'
+check heading-is-case-insensitive-at-any-level \
+  $'# acceptance CRITERIA\n- [ ] a\n' \
+  $'# acceptance CRITERIA\n- [x] a\n' 1
 
-check heading-inside-fence-is-not-a-heading \
-  $'### Acceptance criteria\n```\n### Other\n```\n- [ ] still in section\n' \
-  $'### Acceptance criteria\n```\n### Other\n```\n- [x] still in section\n'
+check heading-with-closing-hashes-and-indent \
+  $'   ## Acceptance criteria ##\n- [ ] a\n' \
+  $'   ## Acceptance criteria ##\n- [x] a\n' 1
 
-check other-heading-level \
-  $'# Acceptance criteria\n- [ ] h1\n## Next\n- [ ] no\n' \
-  $'# Acceptance criteria\n- [x] h1\n## Next\n- [ ] no\n'
-
-check heading-internal-spacing-must-match \
-  $'#### ACCEPTANCE   Criteria ####\n- [ ] x\n' \
-  $'#### ACCEPTANCE   Criteria ####\n- [ ] x\n' 'Acceptance criteria' 3
-
-check heading-case-insensitive \
-  $'#### ACCEPTANCE CRITERIA ####\n- [ ] x\n' \
-  $'#### ACCEPTANCE CRITERIA ####\n- [x] x\n'
-
-check bullets-and-indent \
-  $'### Acceptance criteria\n* [ ] star\n  - [ ] nested\n-  [ ] two spaces\n- [ ]\ttab after\n- [ ]\nplain - [ ] mid line\n1. [ ] numbered\n' \
-  $'### Acceptance criteria\n* [x] star\n  - [x] nested\n-  [x] two spaces\n- [x]\ttab after\n- [x]\nplain - [ ] mid line\n1. [ ] numbered\n'
-
-# GitHub renders a task list item only when whitespace or the end of the line follows "]".
-check no-space-after-bracket-is-not-a-task \
-  $'### Acceptance criteria\n- [ ]no space\n- [ ]x\n' \
-  $'### Acceptance criteria\n- [ ]no space\n- [ ]x\n'
+check heading-input-is-matched-whole \
+  $'### Acceptance criteria and more\n- [ ] a\n' \
+  $'### Acceptance criteria and more\n- [ ] a\n' 0 'Acceptance criteria' 3
 
 check custom-heading \
-  $'### Done when\n- [ ] x\n### Acceptance criteria\n- [ ] y\n' \
-  $'### Done when\n- [x] x\n### Acceptance criteria\n- [ ] y\n' 'Done when'
-
-check empty-body '' '' 'Acceptance criteria' 3
-
-# Fences: the opening fence's character and length decide what closes it.
-check inline-code-span-at-line-start-is-not-a-fence \
-  "$AC"$'```x``` here\n- [ ] a\n' \
-  "$AC"$'```x``` here\n- [x] a\n'
-
-check four-backtick-fence-holds-a-three-backtick-block \
-  "$AC"$'````md\n```\n- [ ] in\n```\n- [ ] still in\n````\n- [ ] out\n' \
-  "$AC"$'````md\n```\n- [ ] in\n```\n- [ ] still in\n````\n- [x] out\n'
-
-check tilde-line-inside-a-backtick-fence-does-not-close-it \
-  "$AC"$'```\n~~~\n- [ ] in\n```\n- [ ] out\n' \
-  "$AC"$'```\n~~~\n- [ ] in\n```\n- [x] out\n'
-
-check shorter-fence-does-not-close \
-  "$AC"$'````\n```\n- [ ] in\n' \
-  "$AC"$'````\n```\n- [ ] in\n'
-
-check closing-fence-has-no-info-string \
-  "$AC"$'```\n```js\n- [ ] in\n```\n- [ ] out\n' \
-  "$AC"$'```\n```js\n- [ ] in\n```\n- [x] out\n'
-
-check unclosed-fence-leaves-the-rest \
-  "$AC"$'- [ ] a\n```\n- [ ] b\n- [ ] c\n' \
-  "$AC"$'- [x] a\n```\n- [ ] b\n- [ ] c\n'
-
-# Headings other than ATX.
-check setext-heading-ends-the-section \
-  "$AC"$'- [ ] a\n\nOut of scope\n---\n- [ ] no\n' \
-  "$AC"$'- [x] a\n\nOut of scope\n---\n- [ ] no\n'
-
-check setext-equals-heading-ends-the-section \
-  "$AC"$'- [ ] a\n\nOut of scope\n===\n- [ ] no\n' \
-  "$AC"$'- [x] a\n\nOut of scope\n===\n- [ ] no\n'
-
-check setext-heading-can-be-the-section \
-  $'Acceptance criteria\n===\n- [ ] a\n' \
-  $'Acceptance criteria\n===\n- [x] a\n'
-
-check setext-heading-with-another-title-is-not-the-section \
-  $'Other\n---\n- [ ] a\n' \
-  $'Other\n---\n- [ ] a\n' 'Acceptance criteria' 3
-
-# Decision: a thematic break (--- after a blank line or a list item) is not a
-# heading and does not end the section; --- right under a text line is.
-check thematic-break-after-blank-line-does-not-end-the-section \
-  "$AC"$'- [ ] a\n\n---\n- [ ] b\n' \
-  "$AC"$'- [x] a\n\n---\n- [x] b\n'
-
-check thematic-break-after-list-item-does-not-end-the-section \
-  "$AC"$'- [ ] a\n---\n- [ ] b\n' \
-  "$AC"$'- [x] a\n---\n- [x] b\n'
-
-check empty-atx-heading-ends-the-section \
-  "$AC"$'- [ ] a\n###\n- [ ] no\n' \
-  "$AC"$'- [x] a\n###\n- [ ] no\n'
-
-# HTML comments hide their content. Decision: once a comment that began inside
-# the section ends, the section is over for this tool (a wrong tick is worse than
-# a missed one), so only boxes before the comment are ticked.
-check multi-line-html-comment-stops-the-section \
-  "$AC"$'- [ ] a\n<!--\n- [ ] example\n-->\n- [ ] after\n' \
-  "$AC"$'- [x] a\n<!--\n- [ ] example\n-->\n- [ ] after\n'
-
-check html-comment-opened-after-text \
-  "$AC"$'- [ ] a\nnote <!-- start\n- [ ] x\nend -->\n- [ ] y\n' \
-  "$AC"$'- [x] a\nnote <!-- start\n- [ ] x\nend -->\n- [ ] y\n'
-
-check comment-opener-inside-a-code-span-is-not-a-comment \
-  $'## Acceptance criteria\n- [ ] a\n`<!--`\n## Other\n- [ ] b\nx -->\n- [ ] c\n' \
-  $'## Acceptance criteria\n- [x] a\n`<!--`\n## Other\n- [ ] b\nx -->\n- [ ] c\n'
-
-check comment-closer-inside-a-code-span-does-not-close \
-  "$AC"$'- [ ] a\n<!--\n`-->`\n- [ ] x\n-->\n- [ ] y\n' \
-  "$AC"$'- [x] a\n<!--\n`-->`\n- [ ] x\n-->\n- [ ] y\n'
-
-check heading-inside-a-comment-is-not-a-heading \
-  $'<!--\n### Acceptance criteria\n-->\n- [ ] a\n' \
-  $'<!--\n### Acceptance criteria\n-->\n- [ ] a\n' 'Acceptance criteria' 3
-
-# HTML blocks hide their content until the matching close tag; unclosed, to the end.
-check pre-block \
-  "$AC"$'<pre>\n- [ ] x\n</pre>\n- [ ] y\n' \
-  "$AC"$'<pre>\n- [ ] x\n</pre>\n- [x] y\n'
-
-check script-and-style-blocks \
-  "$AC"$'<SCRIPT type="x">\n- [ ] x\n</script>\n<style>\n- [ ] z\n</style>\n- [ ] y\n' \
-  "$AC"$'<SCRIPT type="x">\n- [ ] x\n</script>\n<style>\n- [ ] z\n</style>\n- [x] y\n'
-
-check unclosed-html-block \
-  "$AC"$'- [ ] a\n<script>\n- [ ] x\n- [ ] y\n' \
-  "$AC"$'- [x] a\n<script>\n- [ ] x\n- [ ] y\n'
-
-check one-line-pre-and-pre-in-a-code-span-open-nothing \
-  "$AC"$'<pre>one</pre>\n\n`<pre>`\n- [ ] a\n' \
-  "$AC"$'<pre>one</pre>\n\n`<pre>`\n- [x] a\n'
-
-# A setext title is a paragraph of its own: after a blank line, a heading or the
-# start of the body. Anywhere else it never starts a section, but it still ends one.
-check setext-title-after-a-text-line-is-not-the-section \
-  $'foo\nAcceptance criteria\n===\n- [ ] a\n' \
-  $'foo\nAcceptance criteria\n===\n- [ ] a\n' 'Acceptance criteria' 3
-
-check setext-title-after-a-list-item-is-not-the-section \
-  $'- x\nAcceptance criteria\n---\n- [ ] a\n' \
-  $'- x\nAcceptance criteria\n---\n- [ ] a\n' 'Acceptance criteria' 3
-
-check setext-title-after-a-blank-line-is-the-section \
-  $'foo\n\nAcceptance criteria\n===\n- [ ] a\n' \
-  $'foo\n\nAcceptance criteria\n===\n- [x] a\n'
-
-check setext-title-in-the-middle-of-a-paragraph-still-ends-the-section \
-  "$AC"$'- [ ] a\nfoo\nOut of scope\n---\n- [ ] no\n' \
-  "$AC"$'- [x] a\nfoo\nOut of scope\n---\n- [ ] no\n'
-
-# An empty heading input would match an empty heading: refused (exit 4, no output).
-check empty-heading-input-is-refused \
-  $'###\n- [ ] a\n' '' '' 4
-check blank-heading-input-is-refused \
-  $'###\n- [ ] a\n' '' '  ' 4
-
-check line-with-a-comment-is-never-ticked \
-  "$AC"$'- [ ] a <!-- note -->\n- [ ] b\n' \
-  "$AC"$'- [ ] a <!-- note -->\n- [x] b\n'
-
-check heading-with-a-comment-still-ends-the-section \
-  "$AC"$'- [ ] a\n### Out of scope <!-- x -->\n- [ ] no\n' \
-  "$AC"$'- [x] a\n### Out of scope <!-- x -->\n- [ ] no\n'
-
-check comment-marker-inside-a-fence-opens-nothing \
-  "$AC"$'```\n<!--\n```\n- [ ] y\n' \
-  "$AC"$'```\n<!--\n```\n- [x] y\n'
-
-# Decision: a box indented four or more columns (or by a tab) is code and is
-# never ticked. A fence that is indented or after a list marker ends in ways that
-# depend on list nesting, so the tool gives up there: nothing after it is ticked.
-check indented-code-is-not-ticked \
-  "$AC"$'    - [ ] code\n\t- [ ] tab code\n- [ ] real\n' \
-  "$AC"$'    - [ ] code\n\t- [ ] tab code\n- [x] real\n'
-
-check fence-inside-a-list-item-stops-ticking \
-  "$AC"$'- [ ] a\n- item\n  ```\n  - [ ] in\n  ```\n- [ ] out\n' \
-  "$AC"$'- [x] a\n- item\n  ```\n  - [ ] in\n  ```\n- [ ] out\n'
-
-# Give up on ambiguity (nothing more is ticked).
-check fence-after-a-comment-on-the-same-line \
-  $'## Acceptance criteria\n<!-- c --> ```\n- [ ] a\n```\n- [ ] b\n' \
-  $'## Acceptance criteria\n<!-- c --> ```\n- [ ] a\n```\n- [ ] b\n'
-
-check fence-after-a-pre-on-the-same-line \
-  $'## Acceptance criteria\n<pre>x</pre> ```\n- [ ] a\n```\n- [ ] b\n' \
-  $'## Acceptance criteria\n<pre>x</pre> ```\n- [ ] a\n```\n- [ ] b\n'
-
-check fence-inside-an-html-block-backticks \
-  $'## Acceptance criteria\n<div>\n```\n\n- [ ] a\n```\n\n- [ ] b\n' \
-  $'## Acceptance criteria\n<div>\n```\n\n- [ ] a\n```\n\n- [ ] b\n'
-
-check fence-inside-an-html-block-tildes \
-  $'## Acceptance criteria\n<div>\n~~~\n\n- [ ] a\n~~~\n\n- [ ] b\n' \
-  $'## Acceptance criteria\n<div>\n~~~\n\n- [ ] a\n~~~\n\n- [ ] b\n'
-
-check list-fence-ended-by-a-dedent-then-a-lookalike \
-  $'## Acceptance criteria\n- ```\n</div>\n   ```\n- [ ] b\n' \
-  $'## Acceptance criteria\n- ```\n</div>\n   ```\n- [ ] b\n'
-
-check numbered-list-fence-and-a-longer-fence \
-  $'## Acceptance criteria\n1. ```\n# Acceptance criteria\n````\n  - [ ] d\n' \
-  $'## Acceptance criteria\n1. ```\n# Acceptance criteria\n````\n  - [ ] d\n'
-
-check list-fence-after-a-blockquote-marker \
-  $'## Acceptance criteria\n>\n- ```\n<pre>\n  ```\n- [ ] b\n' \
-  $'## Acceptance criteria\n>\n- ```\n<pre>\n  ```\n- [ ] b\n'
-
-check indented-tilde-fence-then-html-and-a-quote \
-  $'## Acceptance criteria\ntext\n- [ ] a\n  ~~~\n<a href="x">\n~~~\n> - [ ] q\n- [ ] b\n' \
-  $'## Acceptance criteria\ntext\n- [x] a\n  ~~~\n<a href="x">\n~~~\n> - [ ] q\n- [ ] b\n'
-
-check equals-line-after-indented-code-is-ambiguous \
-  $'## Acceptance criteria\n    - [ ] f\n===\n---\n  - [ ] d\n---\n' \
-  $'## Acceptance criteria\n    - [ ] f\n===\n---\n  - [ ] d\n---\n'
-
-check lone-hyphen-and-two-hyphens-are-ambiguous \
-  "$AC"$'- [ ] a\n\n--\n- [ ] b\n' \
-  "$AC"$'- [x] a\n\n--\n- [ ] b\n'
-
-# An indented --- (or ===) right under a box is a setext underline inside the list
-# item: the item is a heading. The box before it is not ticked and the tool gives up.
-check indented-hyphens-under-a-dash-box \
-  $'## Acceptance criteria\n- [ ] b\n  ---\n- [ ] c\n' \
-  $'## Acceptance criteria\n- [ ] b\n  ---\n- [ ] c\n'
-
-check indented-hyphens-under-a-star-box \
-  $'## Acceptance criteria\n* [ ] c\n  ---\n' \
-  $'## Acceptance criteria\n* [ ] c\n  ---\n'
-
-check indented-hyphens-under-an-empty-box \
-  $'## Acceptance criteria\n- [ ]\n  ---\n' \
-  $'## Acceptance criteria\n- [ ]\n  ---\n'
-
-check indented-equals-under-a-box-keeps-earlier-ticks \
-  "$AC"$'- [ ] a\n- [ ] b\n  ===\n- [ ] c\n' \
-  "$AC"$'- [x] a\n- [ ] b\n  ===\n- [ ] c\n'
-
-check column-0-hyphens-between-boxes-keep-ticking \
-  "$AC"$'- [ ] a\n---\n- [ ] b\n' \
-  "$AC"$'- [x] a\n---\n- [x] b\n'
-
-# Ambiguity before any section: the whole body is left alone (exit 5).
-check ambiguous-fence-before-the-section \
-  $'<!-- c --> ```\n## Acceptance criteria\n- [ ] a\n' \
-  $'<!-- c --> ```\n## Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 5
-
-check list-fence-before-the-section \
-  $'- ```\n## Acceptance criteria\n- [ ] a\n```\n' \
-  $'- ```\n## Acceptance criteria\n- [ ] a\n```\n' 'Acceptance criteria' 5
-
-check equals-line-before-the-section \
-  $'Intro\n\n===\n## Acceptance criteria\n- [ ] a\n' \
-  $'Intro\n\n===\n## Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 5
-
-# Decision: a fence-looking line indented four or more columns with no list marker
-# is either indented code or a fence inside a list item whose content indent this
-# tool does not track. It is not taken as a fence (that inverts the state when a
-# later real fence "closes" it); instead nothing more is ticked in the body.
-check indented-fence-lookalike-stops-ticking \
-  "$AC"$'- [ ] a\n    ```\n- [ ] b\n' \
-  "$AC"$'- [x] a\n    ```\n- [ ] b\n'
-
-check indented-fence-lookalike-then-a-real-fence \
-  $'## Acceptance criteria\n    ```\n```\n- [ ] example\n```\n- [ ] x\n' \
-  $'## Acceptance criteria\n    ```\n```\n- [ ] example\n```\n- [ ] x\n'
-
-check tab-indented-fence-lookalike-stops-ticking \
-  "$AC"$'- [ ] a\n\t```\n- [ ] b\n' \
-  "$AC"$'- [x] a\n\t```\n- [ ] b\n'
-
-check fence-in-a-list-item-with-deep-content-indent-stops-ticking \
-  "$AC"$'- [ ] a\n- item\n\n    ```\n    - [ ] in\n    ```\n- [ ] y\n' \
-  "$AC"$'- [x] a\n- item\n\n    ```\n    - [ ] in\n    ```\n- [ ] y\n'
-
-# A byte-order mark is kept and does not hide the heading.
-check byte-order-mark \
-  $'\xef\xbb\xbf### Acceptance criteria\n- [ ] a\n' \
-  $'\xef\xbb\xbf### Acceptance criteria\n- [x] a\n'
-
-# Decision: only the first matching section is ticked.
-check heading-twice-ticks-the-first-only \
-  "$AC"$'- [ ] a\n### Other\n'"$AC"$'- [ ] b\n' \
-  "$AC"$'- [x] a\n### Other\n'"$AC"$'- [ ] b\n'
-
-# A fence closes on its own character, at least as long, indented at most three
-# spaces; a closer-looking line indented four or more is content. When the opener
-# was indented or came after a list marker the closer's indent cannot be known, so
-# such a line stops the ticking instead.
-check closer-indented-four-is-content-in-a-top-level-fence \
-  $'## Acceptance criteria\n```md\n    ```\n- [ ] fake\n```\n- [ ] real\n' \
-  $'## Acceptance criteria\n```md\n    ```\n- [ ] fake\n```\n- [x] real\n'
-
-check closer-with-a-tab-is-content-in-a-top-level-fence \
-  "$AC"$'```\n\t```\n- [ ] fake\n```\n- [ ] real\n' \
-  "$AC"$'```\n\t```\n- [ ] fake\n```\n- [x] real\n'
-
-check closer-indented-three-closes-a-top-level-fence \
-  "$AC"$'```\n   ```\n- [ ] x\n' \
-  "$AC"$'```\n   ```\n- [x] x\n'
-
-check closer-indented-four-after-a-list-marker-stops-ticking \
-  "$AC"$'- [ ] a\n- ```\n    ```\n- [ ] b\n```\n- [ ] c\n' \
-  "$AC"$'- [x] a\n- ```\n    ```\n- [ ] b\n```\n- [ ] c\n'
-
-check closer-indented-four-after-an-indented-opener-stops-ticking \
-  "$AC"$'- [ ] a\n  ```\n    ```\n- [ ] b\n' \
-  "$AC"$'- [x] a\n  ```\n    ```\n- [ ] b\n'
-
-# Other HTML blocks: a line that starts with a tag hides the lines up to the next
-# blank line. A heading inside one still ends a section but cannot start one.
-check html-block-hides-boxes-until-a-blank-line \
-  "$AC"$'<div>\n- [ ] x\n</div>\n\n- [ ] y\n' \
-  "$AC"$'<div>\n- [ ] x\n</div>\n\n- [x] y\n'
-
-check details-then-a-blank-line-then-a-list-is-ticked \
-  "$AC"$'<details>\n<summary>s</summary>\n\n- [ ] a\n- [ ] b\n\n</details>\n' \
-  "$AC"$'<details>\n<summary>s</summary>\n\n- [x] a\n- [x] b\n\n</details>\n'
-
-check heading-inside-an-html-block-cannot-start-the-section \
-  $'<div>\n## Acceptance criteria\n\n- [ ] a\n' \
-  $'<div>\n## Acceptance criteria\n\n- [ ] a\n' 'Acceptance criteria' 3
-
-check heading-inside-an-html-block-still-ends-the-section \
-  "$AC"$'- [ ] a\n<div>\n## Other\n\n- [ ] no\n' \
-  "$AC"$'- [x] a\n<div>\n## Other\n\n- [ ] no\n'
-
-# A byte-order mark counts on the first line only.
-check byte-order-mark-mid-body-is-not-a-box-prefix \
-  "$AC"$'- [ ] a\n\xef\xbb\xbf- [ ] b\n' \
-  "$AC"$'- [x] a\n\xef\xbb\xbf- [ ] b\n'
-
-check byte-order-mark-mid-body-is-not-a-heading \
-  $'x\n\xef\xbb\xbf### Acceptance criteria\n- [ ] a\n' \
-  $'x\n\xef\xbb\xbf### Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 3
-
-# A line that begins with a region opener may end a section but not start one.
-check comment-glued-to-a-heading-cannot-start-the-section \
-  $'<!-- x -->## Acceptance criteria\n- [ ] a\n' \
-  $'<!-- x -->## Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 3
-
-check comment-glued-to-a-heading-still-ends-the-section \
-  "$AC"$'- [ ] a\n<!-- x -->## Other\n- [ ] b\n' \
-  "$AC"$'- [x] a\n<!-- x -->## Other\n- [ ] b\n'
-
-# Left alone on purpose: + bullets, numbered items, blockquotes, a marker after an
-# unbalanced backtick (a comment may open, which stops the ticking).
-check plus-numbered-and-quoted-boxes-are-left-alone \
-  "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n- [ ] real\n' \
-  "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n- [x] real\n'
-
-check marker-after-an-unbalanced-backtick-opens-a-comment \
-  "$AC"$'- [ ] a\nlone ` then <!--\n- [ ] x\n-->\n- [ ] y\n' \
-  "$AC"$'- [x] a\nlone ` then <!--\n- [ ] x\n-->\n- [ ] y\n'
+  $'### Done when\n- [ ] a\n### Acceptance criteria\n- [ ] b\n' \
+  $'### Done when\n- [x] a\n### Acceptance criteria\n- [ ] b\n' 1 'Done when'
+
+check not-a-heading-without-a-space \
+  $'#Acceptance criteria\n- [ ] a\n' \
+  $'#Acceptance criteria\n- [ ] a\n' 0 'Acceptance criteria' 3
+
+check seven-hashes-is-not-a-heading \
+  $'####### Acceptance criteria\n- [ ] a\n' \
+  $'####### Acceptance criteria\n- [ ] a\n' 0 'Acceptance criteria' 3
+
+check indented-nested-plus-numbered-and-quoted-are-left-alone \
+  "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n  - [ ] nested\n\t- [ ] tab\n- [ ]x\n-  [ ] two spaces\n- [ ] real\n' \
+  "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n  - [ ] nested\n\t- [ ] tab\n- [ ]x\n-  [ ] two spaces\n- [x] real\n' 1
+
+# The candidate edit is blind to Markdown on purpose; the render check refuses
+# these (see the proof cases below).
+check blind-to-fences-comments-and-setext \
+  "$AC"$'```\n- [ ] fenced\n```\n<!--\n- [ ] hidden\n-->\nTitle\n---\n- [ ] after\n' \
+  "$AC"$'```\n- [x] fenced\n```\n<!--\n- [x] hidden\n-->\nTitle\n---\n- [x] after\n' 3
+
+# --- the proof, against HTML recorded from GitHub ------------------------
+
+# proof CASE K WANT: proof.pl on the recorded old and new renders of CASE.
+proof() {
+  local c="$1" k="$2" want="$3" got=0
+  perl "$here/proof.pl" "Acceptance criteria" "$k" "$fixtures/$c.old.html" "$fixtures/$c.new.html" 2> "$work/why" || got=$?
+  if [ "$got" = "$want" ]; then pass "proof-$c"; else fail "proof-$c: exit $got, want $want: $(cat "$work/why")"; fi
+}
+proof plain 2 0
+proof nested 1 0
+proof blockquote 1 0
+proof t-crlf 1 0
+proof fence 3 1
+proof fenced-fake-heading 1 1
+proof html-block 2 1
+proof comment 3 1
+proof setext 2 1
+proof indented-rule 2 1
+# The count of changed lines must equal the count of boxes that render as ticked.
+proof plain 1 1
+proof plain 3 1
 
 # --- the GitHub path, against a fake gh ---------------------------------
 
@@ -445,9 +180,15 @@ fake_issue() {
     > "$fake/issue-$1${4:+.$4}.json"
 }
 
+# fake_issue_file NUMBER CASE: a closed issue whose body is fixtures/CASE.old.md.
+fake_issue_file() {
+  jq -n --rawfile b "$fixtures/$2.old.md" \
+    '{state: "closed", body: $b, state_reason: "completed", closed_at: "2026-11-28T12:00:30Z"}' > "$fake/issue-$1.json"
+}
+
 run_tick() {
   tick_rc=0
-  tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_PR=7 MERGED="${MERGED:-true}" HEAD_REPO="${HEAD_REPO-o/r}" \
+  tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_PR=7 FAKE_RENDERS="$fixtures" MERGED="${MERGED:-true}" HEAD_REPO="${HEAD_REPO-o/r}" \
     MERGED_AT="${MERGED_AT-2026-11-28T12:00:00Z}" \
     PR_NUMBER=7 REPO=o/r HEADING="${TICK_HEADING-Acceptance criteria}" RETRY_DELAY=0 GITHUB_OUTPUT="$fake/out" \
     bash "$here/tick-criteria.sh" 2>&1)" || tick_rc=$?
@@ -464,6 +205,19 @@ expect_output() { # name want
 }
 expect_no_patch() { # name number
   if [ ! -e "$fake/patch-$2.json" ]; then pass "$1"; else fail "$1: issue $2 was patched"; fi
+}
+expect_patch_file() { # name number file
+  rm -f "$work/got"
+  if [ -e "$fake/patch-$2.json" ] && jq -j .body "$fake/patch-$2.json" > "$work/got" && cmp -s "$work/got" "$3"; then
+    pass "$1"
+  else
+    fail "$1: recorded body differs from $3"
+  fi
+}
+expect_renders() { # name count
+  local n=0
+  [ ! -e "$fake/renders" ] || n="$(wc -l < "$fake/renders")"
+  if [ "$((n + 0))" = "$2" ]; then pass "$1"; else fail "$1: $n render calls, want $2"; fi
 }
 expect_patch_body() { # name number expected
   printf '%s' "$3" > "$work/want"
@@ -653,14 +407,78 @@ else
   expect_line failed-reread-is-named "::error::#92: could not re-read the issue before editing"
   expect_no_patch failed-reread-is-not-patched 92
 
-  # Ambiguous Markdown before the section: the issue is left alone and named.
+  # The whole path for each recorded case: the issue body is fixtures/CASE.old.md,
+  # an accepted edit is PATCHed byte for byte as fixtures/CASE.new.md, a refused
+  # one is warned about and not written, and neither is a failure.
+  warning="::warning::#9: skipped (GitHub does not render the edit as only ticked boxes in the section)"
+  for c in plain nested blockquote t-crlf; do
+    fake_new
+    fake_graph 9:o/r
+    fake_issue_file 9 "$c"
+    run_tick
+    expect_exit "case-$c-exits-0" 0
+    expect_line "case-$c-is-edited" "#9: edited"
+    expect_patch_file "case-$c-patch-is-the-candidate" 9 "$fixtures/$c.new.md"
+    expect_output "case-$c-output" 9
+    expect_renders "case-$c-renders-twice" 2
+  done
+  for c in fence fenced-fake-heading html-block comment setext indented-rule; do
+    fake_new
+    fake_graph 9:o/r
+    fake_issue_file 9 "$c"
+    run_tick
+    expect_exit "case-$c-exits-0" 0
+    expect_line "case-$c-warns" "$warning"
+    expect_no_patch "case-$c-is-not-patched" 9
+    expect_output "case-$c-writes-no-issue" ""
+    expect_renders "case-$c-renders-twice" 2
+  done
+
+  # A refusal does not stop the next issue.
   fake_new
-  fake_graph 101:o/r
-  fake_issue 101 closed $'- ```\n### Acceptance criteria\n- [ ] a\n'
+  fake_graph 9:o/r 10:o/r
+  fake_issue_file 9 fence
+  fake_issue_file 10 plain
   run_tick
-  expect_exit ambiguous-body-exits-0 0
-  expect_line ambiguous-body-line "#101: skipped (ambiguous Markdown before the section)"
-  expect_no_patch ambiguous-body-is-not-patched 101
+  expect_exit refusal-then-edit-exits-0 0
+  expect_output refusal-then-edit-edits-the-second 10
+
+  # Already ticked and no section need no render at all.
+  fake_new
+  fake_graph 9:o/r 10:o/r
+  fake_issue 9 closed $'### Acceptance criteria\n- [x] a\n'
+  fake_issue 10 closed $'### Other\n- [ ] a\n'
+  run_tick
+  expect_renders no-render-without-a-candidate 0
+
+  # A render that fails is an error for that issue, the others proceed.
+  fake_new
+  fake_graph 9:o/r
+  fake_issue_file 9 plain
+  : > "$fake/fail-render"
+  run_tick
+  expect_exit failed-render-exits-1 1
+  expect_line failed-render-is-named "::error::#9: could not render the issue body"
+  expect_no_patch failed-render-is-not-patched 9
+
+  # The fake itself must reject a render call that is wrong, or the cases above
+  # would pass on a broken call.
+  fake_new
+  fake_render_call() { # JSON, then the flags to gh
+    local json="$1"
+    shift
+    printf '%s' "$json" | env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_RENDERS="$fixtures" gh api "$@" > "$work/fake-call.out" 2>&1
+  }
+  good='{"text":"### Acceptance criteria\n- [ ] a\n","mode":"gfm","context":"o/r"}'
+  if fake_render_call "$good" -X POST markdown --input -; then pass fake-accepts-a-good-render-call; else fail "fake rejects a good render call: $(cat "$work/fake-call.out")"; fi
+  if fake_render_call '{"text":"x","context":"o/r"}' -X POST markdown --input -; then fail "fake accepted a render call without mode"; else pass fake-rejects-a-missing-mode; fi
+  if fake_render_call '{"text":"x","mode":"markdown","context":"o/r"}' -X POST markdown --input -; then fail "fake accepted mode=markdown"; else pass fake-rejects-another-mode; fi
+  if fake_render_call '{"text":"x","mode":"gfm","context":"x/y"}' -X POST markdown --input -; then fail "fake accepted another context"; else pass fake-rejects-another-context; fi
+  if fake_render_call '{"mode":"gfm","context":"o/r"}' -X POST markdown --input -; then fail "fake accepted a call without text"; else pass fake-rejects-a-missing-text; fi
+  if fake_render_call "$good" -X POST markdown -f mode=gfm -f context=o/r -f text=x; then fail "fake accepted text as an argument"; else pass fake-rejects-text-as-an-argument; fi
+  if fake_render_call "$good" -X POST markdown --input - -f mode=gfm; then fail "fake accepted fields next to --input"; else pass fake-rejects-fields-next-to-input; fi
+  if fake_render_call "$good" markdown --input -; then fail "fake accepted a GET"; else pass fake-rejects-a-get; fi
+  if fake_render_call '{"text":"never recorded","mode":"gfm","context":"o/r"}' -X POST markdown --input -; then fail "fake rendered an unrecorded text"; else pass fake-rejects-an-unrecorded-text; fi
 
   # No closing issues at all.
   fake_new

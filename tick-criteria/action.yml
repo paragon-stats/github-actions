@@ -22,7 +22,8 @@ outputs:
 runs:
   using: composite
   steps:
-    # The logic lives in scripts, not inline here, so the text transform can be
+    # The logic lives in scripts, not inline here, so the edit and the check of
+    # it against GitHub's rendering (POST /markdown, no extra permission) can be
     # tested without calling GitHub. Call it on pull_request `closed` and only
     # when github.event.pull_request.merged == true; the script re-checks it.
     - id: tick
