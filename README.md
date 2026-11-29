@@ -109,7 +109,11 @@ A consuming repo must provide (all enforced fail-closed by the action):
    ```
 
 4. **`gpg-private-key`** — the org's passphrase-less signing key secret;
-   empty means unsigned tags.
+   empty means unsigned tags. The tagger is the tool's `commit_author`
+   (default `semantic-release <semantic-release>`), not the runner's git
+   identity: set `commit_author = "Name <address>"` in your own
+   `[tool.semantic_release]` to the name and address on the signing key's user
+   id, or GitHub shows the tags as not Verified.
 5. **`vcs-release` choice** — `'true'` (default) lets the action create the
    Release; `'false'` pushes the tag only, for repos with **immutable
    releases** that attach build assets: their publish job creates the Release
@@ -117,7 +121,15 @@ A consuming repo must provide (all enforced fail-closed by the action):
    GITHUB_TOKEN-created Release fires no other workflows. Reference
    implementation: `paragon-stats/.github/workflows/release.yml`.
 
-Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`).
+Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`). Both
+are the values python-semantic-release writes to `GITHUB_OUTPUT`: `released`
+is `true` when the run cut a tag, else `false`; `tag` is the new tag when it
+did, else the latest release tag the tool bumps from (a prerelease tag is
+passed over). The step fails if the tool wrote no outputs (the remote type is
+not GitHub, or the branch is outside its release groups). If the step fails
+after tagging (the push is refused, or creating the GitHub Release fails),
+`released` and `tag` may already be set, so gate on the step's success as well
+as on `released`.
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
 
