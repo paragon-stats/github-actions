@@ -49,11 +49,11 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+        if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
           echo "::error::shallow clone: check out with fetch-depth: 0 so tags and history are present"
           exit 1
         fi
-        if [ -z "$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*')" ]; then
+        if [[ -z "$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*')" ]]; then
           echo "::error::no vX.Y.Z tag found: fetch tags (fetch-depth: 0), or seed a new repo with v0.0.0"
           exit 1
         fi
@@ -67,19 +67,31 @@ runs:
         GPG_PRIVATE_KEY: ${{ inputs.gpg-private-key }}
       run: |
         set -euo pipefail
-        if [ -n "$GPG_PRIVATE_KEY" ]; then
+        if [[ -n "$GPG_PRIVATE_KEY" ]]; then
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
           # The keyid comes from the provided key itself, never from the
           # keyring - a reused runner may hold other keys.
-          keyid="$(printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --with-colons --import-options show-only --import 2>/dev/null | awk -F: '/^sec/ { print $5; exit }')"
-          if [ -z "$keyid" ]; then
+          # The listing below carries user ids (and gpg's messages can quote key
+          # material), so it is captured, parsed for the sec line and never
+          # printed: a failure reports a fixed message instead. awk reads all of
+          # it, where an early exit would SIGPIPE printf under pipefail.
+          if ! key_listing="$(printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --with-colons --import-options show-only --import 2>&1)"; then
+            echo "::error::gpg could not read gpg-private-key"
+            exit 1
+          fi
+          keyid="$(printf '%s\n' "$key_listing" | awk -F: '/^sec:/ && !seen { print $5; seen = 1 }')"
+          if [[ -z "$keyid" ]]; then
             echo "::error::could not read a secret key id from gpg-private-key"
             exit 1
           fi
           # Fail here with a clear message, not later inside semantic-release:
-          # headless signing requires a passphrase-less key.
-          if ! printf 'probe' | gpg --batch --pinentry-mode error --local-user "$keyid" --detach-sign > /dev/null 2>&1; then
-            echo "::error::gpg-private-key needs a passphrase to sign; CI signing requires a passphrase-less key"
+          # headless signing requires a passphrase-less key. The output is
+          # captured, never printed; success is a signature in it. gpg's own
+          # failure text differs by pinentry setup, so it cannot reliably tell
+          # a passphrase from an unusable key, and the message names both.
+          sign_out="$(printf 'probe' | gpg --batch --pinentry-mode error --local-user "$keyid" --armor --detach-sign 2>&1)" || sign_out=""
+          if [[ "$sign_out" != *'-----BEGIN PGP SIGNATURE-----'* ]]; then
+            echo "::error::gpg could not sign with gpg-private-key: it needs a passphrase (CI signing requires a passphrase-less key) or it cannot be used for signing"
             exit 1
           fi
           git config user.signingkey "$keyid"
@@ -98,8 +110,17 @@ runs:
         set -euo pipefail
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        before="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
-        pip install --quiet python-semantic-release==10.6.2
+        # The highest vX.Y.Z tag reachable from HEAD - the tag PSR bumps from;
+        # empty when there is none, a failure when git fails. Ordering relied
+        # on: version order, where a "-" suffix (vX.Y.Z-rc.N) sorts BEFORE its
+        # bare release (versionsort.suffix=-; "-rc" alone misorders alpha and
+        # beta), and "+" build metadata does too. sed reads to the end, where
+        # head would SIGPIPE git under pipefail on a long list.
+        latest_tag() {
+          git -c versionsort.suffix=- -c versionsort.suffix=+ tag --list --merged HEAD --sort=-v:refname 'v[0-9]*.[0-9]*.[0-9]*' | sed -n 1p
+        }
+        before="$(latest_tag)"
+        pip install --quiet --only-binary :all: python-semantic-release==10.6.2
         case "$VCS_RELEASE" in
           true)  vcs_flag=--vcs-release ;;
           false) vcs_flag=--no-vcs-release ;;
@@ -109,8 +130,8 @@ runs:
             ;;
         esac
         semantic-release version --no-changelog --no-commit --tag --push "$vcs_flag"
-        after="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
-        if [ -n "$after" ] && [ "$after" != "$before" ]; then released=true; else released=false; fi
+        after="$(latest_tag)"
+        if [[ -n "$after" && "$after" != "$before" ]]; then released=true; else released=false; fi
         echo "released=$released" >> "$GITHUB_OUTPUT"
         echo "tag=$after" >> "$GITHUB_OUTPUT"
         echo "released=$released tag=$after"

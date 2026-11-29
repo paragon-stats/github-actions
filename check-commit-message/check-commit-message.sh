@@ -62,9 +62,12 @@ fi
 # silently skip the very check the pattern exists for.
 for pat in "$TYPES" "$RELEASE_TYPES" "$EXEMPT_PATTERN"; do
   rc=0
-  grep -qE -e "$pat" /dev/null 2>/dev/null || rc=$?
-  if [[ "$rc" -eq 2 ]]; then
-    echo "invalid extended regex in TYPES/RELEASE_TYPES/EXEMPT_PATTERN: $pat" >&2
+  err="$(grep -qE -e "$pat" /dev/null 2>&1)" || rc=$?
+  # Status 1 is "no match" on the empty input; anything above is grep failing.
+  if [[ "$rc" -gt 1 ]]; then
+    # A control character could end the log line and start a workflow command on
+    # the next, so the echoed text has each replaced by a space.
+    echo "invalid extended regex in TYPES/RELEASE_TYPES/EXEMPT_PATTERN: ${pat//[[:cntrl:]]/ } (${err//[[:cntrl:]]/ })" >&2
     exit 2
   fi
 done
@@ -117,14 +120,19 @@ type="${subject%%[^[:alpha:]]*}"
 if printf '%s' "$type" | grep -qE "^($RELEASE_TYPES)\$" && [[ -n "${CHANGED_PATHS//[[:space:]]/}" ]]; then
   # Normalise Windows separators; a local hook passes native paths.
   normalised="${CHANGED_PATHS//\\//}"
-  # Word-splitting is intended so each path is its own line; globbing is NOT -
-  # an unquoted path containing * would otherwise re-resolve against the CWD.
-  set -f
+  # tr puts each path on its own line without word-splitting, so a path holding
+  # a * is never re-resolved against the CWD.
   # grep must consume all input: -q exits at the first match, and on a large PR
   # the unread remainder gives printf a SIGPIPE that pipefail turns into "no
-  # match", rejecting a commit that did touch product code.
-  # shellcheck disable=SC2086
-  if ! printf '%s\n' $normalised | grep -E "^$PRODUCT_PATH" >/dev/null; then
+  # match", rejecting a commit that did touch product code. Its matches are
+  # captured instead; status 1 is "none", anything above is grep failing.
+  product_rc=0
+  product_files="$(printf '%s\n' "$normalised" | tr -s '[:space:]' '\n' | grep -E "^$PRODUCT_PATH")" || product_rc=$?
+  if [[ "$product_rc" -gt 1 ]]; then
+    echo "grep failed on PRODUCT_PATH (exit $product_rc)" >&2
+    exit 2
+  fi
+  if [[ -z "$product_files" ]]; then
     {
       echo "'$type:' changes nothing under $PRODUCT_PATH (product code):"
       echo "  $subject"
@@ -136,7 +144,6 @@ if printf '%s' "$type" | grep -qE "^($RELEASE_TYPES)\$" && [[ -n "${CHANGED_PATH
     } >&2
     exit 1
   fi
-  set +f
 fi
 
 echo "OK: $subject"

@@ -34,15 +34,15 @@ runs:
       run: |
         set -euo pipefail
 
-        if [ -z "$BRANCH" ]; then
+        if [[ -z "$BRANCH" ]]; then
           echo "::error::no branch name given"
           exit 2
         fi
 
         # Column 1 of each non-comment row of the shared fact-set.
-        if [ -z "$TYPES" ]; then
+        if [[ -z "$TYPES" ]]; then
           TYPES="$(awk '!/^[[:space:]]*#/ && NF { printf "%s%s", sep, $1; sep = "|" }' "$TYPES_FILE")"
-          if [ -z "$TYPES" ]; then
+          if [[ -z "$TYPES" ]]; then
             echo "::error::no commit types found in $TYPES_FILE"
             exit 2
           fi
@@ -53,14 +53,16 @@ runs:
         # skip the very check the pattern exists for.
         for pat in "$TYPES" "$EXEMPT_PATTERN"; do
           rc=0
-          grep -qE -e "$pat" /dev/null 2>/dev/null || rc=$?
-          if [ "$rc" -eq 2 ]; then
-            echo "::error::invalid extended regex in types/exempt-pattern: $pat"
+          err="$(grep -qE -e "$pat" /dev/null 2>&1)" || rc=$?
+          if [[ "$rc" -gt 1 ]]; then
+            # A control character could end the log line and start a workflow
+            # command on the next, so the echoed text has each replaced by a space.
+            echo "::error::invalid extended regex in types/exempt-pattern: ${pat//[[:cntrl:]]/ } (${err//[[:cntrl:]]/ })"
             exit 2
           fi
         done
 
-        if [ -n "$EXEMPT_PATTERN" ] && printf '%s' "$BRANCH" | grep -qE "$EXEMPT_PATTERN"; then
+        if [[ -n "$EXEMPT_PATTERN" ]] && printf '%s' "$BRANCH" | grep -qE "$EXEMPT_PATTERN"; then
           echo "Exempt automation branch: $BRANCH"
           exit 0
         fi

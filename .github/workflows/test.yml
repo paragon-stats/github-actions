@@ -193,6 +193,50 @@ jobs:
           changed-paths: '*'
           product-path: 'src'
 
+      # A pattern that does not compile is refused with grep's own message, so a
+      # maintainer sees why, not only that.
+      - name: fixture - an invalid pattern shows grep's message
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'ci: tidy\n' > "$RUNNER_TEMP/bad-msg.txt"
+          rc=0
+          out="$(MESSAGE_FILE="$RUNNER_TEMP/bad-msg.txt" EXEMPT_PATTERN='^(Merge |fixup!' TYPES_FILE=commit-types.txt \
+            bash check-commit-message/check-commit-message.sh 2>&1)" || rc=$?
+          [[ "$rc" == "2" ]] || { echo "::error::invalid pattern: expected exit 2, got $rc"; exit 1; }
+          case "$out" in
+            *'Unmatched ( or \('*) echo "OK: $out" ;;
+            *) echo "::error::invalid pattern: grep's message is missing from: $out"; exit 1 ;;
+          esac
+
+      # A control character in a pattern must not start a workflow command on a
+      # log line of its own: the echoed pattern has it replaced by a space.
+      - name: fixture - a control character in a pattern is not echoed
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'ci: tidy\n' > "$RUNNER_TEMP/bad-msg.txt"
+          # branch-name's script, taken from its action.yml.
+          sed -n '/^      run: |$/,$p' branch-name/action.yml | sed '1d; s/^        //' > "$RUNNER_TEMP/branch-name.sh"
+          for bad in $'(\n::error::injected' $'(\r::error::injected'; do
+            for which in branch-name check-commit-message; do
+              rc=0
+              if [[ "$which" == "branch-name" ]]; then
+                out="$(BRANCH=ci/1-x TYPES='feat|fix' EXEMPT_PATTERN="$bad" bash "$RUNNER_TEMP/branch-name.sh" 2>&1)" || rc=$?
+              else
+                out="$(MESSAGE_FILE="$RUNNER_TEMP/bad-msg.txt" EXEMPT_PATTERN="$bad" TYPES_FILE=commit-types.txt \
+                  bash check-commit-message/check-commit-message.sh 2>&1)" || rc=$?
+              fi
+              [[ "$rc" == "2" ]] || { echo "::error::$which: expected exit 2, got $rc"; exit 1; }
+              if [[ "$out" == *$'\n::error::injected'* || "$out" == *$'\r::error::injected'* ]]; then
+                echo "::error::$which: the pattern started a log line of its own"
+                exit 1
+              fi
+              [[ "$out" == *'( ::error::injected'* ]] || { echo "::error::$which: the pattern is not echoed with a space"; exit 1; }
+              echo "OK: $which"
+            done
+          done
+
       - name: assert
         shell: bash
         env:
@@ -293,7 +337,7 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          if [ -z "$TAG" ]; then
+          if [[ -z "$TAG" ]]; then
             echo "no vX.Y.Z tag; nothing to move"
             exit 0
           fi
@@ -302,7 +346,19 @@ jobs:
           major="${TAG%%.*}"
           minor="${TAG%.*}"
           for float in "$major" "$minor" latest; do
-            if [ "$(git rev-parse "refs/tags/$float^{commit}" 2>/dev/null || true)" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]; then
+            # show-ref exits 1 for a missing ref and 128 or more when git
+            # fails; only the first is "no floating tag yet".
+            exists=0
+            git show-ref --verify --quiet "refs/tags/$float" || exists=$?
+            case "$exists" in
+              0) at="$(git rev-parse "refs/tags/$float^{commit}")" ;;
+              1) at="" ;;
+              *)
+                echo "::error::could not look up the tag $float (git exit $exists)"
+                exit 1
+                ;;
+            esac
+            if [[ "$at" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]]; then
               # Lightweight pointers by design; -c overrides the tag.gpgSign=true
               # the signing step set, which would otherwise demand an editor.
               git -c tag.gpgSign=false tag -f "$float" "$TAG^{commit}"
