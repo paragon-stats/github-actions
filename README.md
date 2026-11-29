@@ -11,6 +11,7 @@ same rule cannot drift between repos written in different languages.
 | --- | --- |
 | [`check-commit-message`](check-commit-message/) | Validate a commit subject follows Conventional Commits, and that release-triggering types touch product code. |
 | [`branch-name`](branch-name/) | Validate a branch name follows `<type>/<issue#>-<short-kebab-summary>`. |
+| [`tick-criteria`](tick-criteria/) | When a pull request merges, tick the "Acceptance criteria" boxes of the issues it closes. |
 | [`release`](release/) | Cut a release with python-semantic-release, tag-only: bump from Conventional Commits, GPG-signed tag, GitHub Release. The org's release tool. |
 
 ## Usage
@@ -120,6 +121,58 @@ Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`).
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
 
+## Ticking acceptance criteria
+
+The [`tick-criteria`](tick-criteria/) action ticks the "Acceptance criteria"
+boxes of every issue a pull request closes, once the pull request **merges**. A
+merge needs every required check green and the criteria are written to be
+provable by those checks, so the merge is the proof.
+
+- **Trigger:** `pull_request` with type `closed`, and only when
+  `github.event.pull_request.merged == true`. The action checks the flag too and
+  exits 0 with a line when the pull request was not merged.
+- **Issues:** read from GitHub's `closingIssuesReferences` on the pull request,
+  never parsed from text. An issue in another repository is skipped.
+- **Section:** the heading named by `heading` (default `Acceptance criteria`),
+  matched case-insensitively at any heading level, up to the next heading of any
+  level or the end of the body. Inside it `- [ ]` and `* [ ]` become `- [x]` and
+  `* [x]`, with leading spaces allowed. Other sections, such as "TDD
+  Requirements", are untouched, and so is everything else in the body, line
+  endings included. An issue whose body does not change is not edited.
+- **Code fences:** a line inside a fenced code block (` ``` ` or `~~~`) is an
+  example, not a criterion, and is never ticked.
+- **Log:** one line per issue: `edited`, `already ticked`, `no "<heading>"
+  section` or `skipped (other repository: ...)`.
+- **Permissions:** the token needs `issues: write` and `pull-requests: read`.
+- **Output:** `edited`, the comma-separated numbers of the issues edited.
+
+```yaml
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  criteria:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: paragon-stats/github-actions/tick-criteria@<sha>  # vX.Y.Z
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+The action does not trigger other workflows. The merged pull request's body
+still shows the unticked copy that `pr-summary` made; a caller that wants it
+refreshed adds a step after this one that runs
+`gh workflow run pr-summary.yml -f pr="$PR_NUMBER"` (needs `actions: write`;
+pass the number through `env:`), using the `workflow_dispatch` input that
+`pr-summary` already has.
+
 ## Consumer notes
 
 - A vendored copy of `check-commit-message.sh` (for a git hook) must vendor
@@ -133,8 +186,9 @@ rc rehearsals (#1).
 
 ## Design
 
-Composite bash, not container actions: these need only `bash`, `grep`, and
-`sed`, all present on every runner. An image would add supply-chain surface for
+Composite bash, not container actions: these need only `bash`, `grep`, `sed`,
+and for `tick-criteria` also `perl`, `jq` and `gh`, all present on every
+runner. An image would add supply-chain surface for
 nothing. Container actions are reserved for tools absent from the runner, and
 are built `FROM scratch` around a single static binary when they are needed.
 

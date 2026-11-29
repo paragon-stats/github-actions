@@ -1,0 +1,39 @@
+name: tick-criteria
+description: Tick the acceptance-criteria checkboxes of every issue a merged pull request closes.
+
+inputs:
+  github-token:
+    description: >-
+      Token that reads the pull request and edits its closing issues. Needs
+      issues: write and pull-requests: read.
+    required: true
+  heading:
+    description: >-
+      Heading text of the section whose boxes are ticked, matched
+      case-insensitively at any heading level.
+    required: false
+    default: 'Acceptance criteria'
+
+outputs:
+  edited:
+    description: Comma-separated numbers of the issues this run edited; empty when none.
+    value: ${{ steps.tick.outputs.edited }}
+
+runs:
+  using: composite
+  steps:
+    # The logic lives in scripts, not inline here, so the text transform can be
+    # tested without calling GitHub. Call it on pull_request `closed` and only
+    # when github.event.pull_request.merged == true; the script re-checks it.
+    - id: tick
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MERGED: ${{ github.event.pull_request.merged }}
+        HEADING: ${{ inputs.heading }}
+        ACTION_PATH: ${{ github.action_path }}
+      # Invoked via `bash` rather than by path: git records the file 100644 when
+      # committed from a core.filemode=false (Windows) clone, which would exit 126.
+      run: bash "$ACTION_PATH/tick-criteria.sh"

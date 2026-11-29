@@ -13,6 +13,7 @@ updates:
       - "/branch-name"
       - "/check-commit-message"
       - "/release"
+      - "/tick-criteria"
     schedule:
       interval: daily
       time: "06:00"
