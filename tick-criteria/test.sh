@@ -226,15 +226,69 @@ check comment-marker-inside-a-fence-opens-nothing \
   "$AC"$'```\n<!--\n```\n- [x] y\n'
 
 # Decision: a box indented four or more columns (or by a tab) is code and is
-# never ticked; a fence indented less than that, or after a list marker, is
-# recognised, so a fence inside a list item works.
+# never ticked. A fence that is indented or after a list marker ends in ways that
+# depend on list nesting, so the tool gives up there: nothing after it is ticked.
 check indented-code-is-not-ticked \
   "$AC"$'    - [ ] code\n\t- [ ] tab code\n- [ ] real\n' \
   "$AC"$'    - [ ] code\n\t- [ ] tab code\n- [x] real\n'
 
-check fence-inside-a-list-item \
-  "$AC"$'- item\n  ```\n  - [ ] in\n  ```\n- [ ] out\n' \
-  "$AC"$'- item\n  ```\n  - [ ] in\n  ```\n- [x] out\n'
+check fence-inside-a-list-item-stops-ticking \
+  "$AC"$'- [ ] a\n- item\n  ```\n  - [ ] in\n  ```\n- [ ] out\n' \
+  "$AC"$'- [x] a\n- item\n  ```\n  - [ ] in\n  ```\n- [ ] out\n'
+
+# Give up on ambiguity (nothing more is ticked).
+check fence-after-a-comment-on-the-same-line \
+  $'## Acceptance criteria\n<!-- c --> ```\n- [ ] a\n```\n- [ ] b\n' \
+  $'## Acceptance criteria\n<!-- c --> ```\n- [ ] a\n```\n- [ ] b\n'
+
+check fence-after-a-pre-on-the-same-line \
+  $'## Acceptance criteria\n<pre>x</pre> ```\n- [ ] a\n```\n- [ ] b\n' \
+  $'## Acceptance criteria\n<pre>x</pre> ```\n- [ ] a\n```\n- [ ] b\n'
+
+check fence-inside-an-html-block-backticks \
+  $'## Acceptance criteria\n<div>\n```\n\n- [ ] a\n```\n\n- [ ] b\n' \
+  $'## Acceptance criteria\n<div>\n```\n\n- [ ] a\n```\n\n- [ ] b\n'
+
+check fence-inside-an-html-block-tildes \
+  $'## Acceptance criteria\n<div>\n~~~\n\n- [ ] a\n~~~\n\n- [ ] b\n' \
+  $'## Acceptance criteria\n<div>\n~~~\n\n- [ ] a\n~~~\n\n- [ ] b\n'
+
+check list-fence-ended-by-a-dedent-then-a-lookalike \
+  $'## Acceptance criteria\n- ```\n</div>\n   ```\n- [ ] b\n' \
+  $'## Acceptance criteria\n- ```\n</div>\n   ```\n- [ ] b\n'
+
+check numbered-list-fence-and-a-longer-fence \
+  $'## Acceptance criteria\n1. ```\n# Acceptance criteria\n````\n  - [ ] d\n' \
+  $'## Acceptance criteria\n1. ```\n# Acceptance criteria\n````\n  - [ ] d\n'
+
+check list-fence-after-a-blockquote-marker \
+  $'## Acceptance criteria\n>\n- ```\n<pre>\n  ```\n- [ ] b\n' \
+  $'## Acceptance criteria\n>\n- ```\n<pre>\n  ```\n- [ ] b\n'
+
+check indented-tilde-fence-then-html-and-a-quote \
+  $'## Acceptance criteria\ntext\n- [ ] a\n  ~~~\n<a href="x">\n~~~\n> - [ ] q\n- [ ] b\n' \
+  $'## Acceptance criteria\ntext\n- [x] a\n  ~~~\n<a href="x">\n~~~\n> - [ ] q\n- [ ] b\n'
+
+check equals-line-after-indented-code-is-ambiguous \
+  $'## Acceptance criteria\n    - [ ] f\n===\n---\n  - [ ] d\n---\n' \
+  $'## Acceptance criteria\n    - [ ] f\n===\n---\n  - [ ] d\n---\n'
+
+check lone-hyphen-and-two-hyphens-are-ambiguous \
+  "$AC"$'- [ ] a\n\n--\n- [ ] b\n' \
+  "$AC"$'- [x] a\n\n--\n- [ ] b\n'
+
+# Ambiguity before any section: the whole body is left alone (exit 5).
+check ambiguous-fence-before-the-section \
+  $'<!-- c --> ```\n## Acceptance criteria\n- [ ] a\n' \
+  $'<!-- c --> ```\n## Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 5
+
+check list-fence-before-the-section \
+  $'- ```\n## Acceptance criteria\n- [ ] a\n```\n' \
+  $'- ```\n## Acceptance criteria\n- [ ] a\n```\n' 'Acceptance criteria' 5
+
+check equals-line-before-the-section \
+  $'Intro\n\n===\n## Acceptance criteria\n- [ ] a\n' \
+  $'Intro\n\n===\n## Acceptance criteria\n- [ ] a\n' 'Acceptance criteria' 5
 
 # Decision: a fence-looking line indented four or more columns with no list marker
 # is either indented code or a fence inside a list item whose content indent this
@@ -576,6 +630,15 @@ else
   expect_line unreadable-json-is-named "::error::#91: could not read the state of the issue"
   expect_line failed-reread-is-named "::error::#92: could not re-read the issue before editing"
   expect_no_patch failed-reread-is-not-patched 92
+
+  # Ambiguous Markdown before the section: the issue is left alone and named.
+  fake_new
+  fake_graph 101:o/r
+  fake_issue 101 closed $'- ```\n### Acceptance criteria\n- [ ] a\n'
+  run_tick
+  expect_exit ambiguous-body-exits-0 0
+  expect_line ambiguous-body-line "#101: skipped (ambiguous Markdown before the section)"
+  expect_no_patch ambiguous-body-is-not-patched 101
 
   # No closing issues at all.
   fake_new

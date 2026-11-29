@@ -96,6 +96,10 @@ tick_issue() {
       echo "#$number: no \"$HEADING\" section"
       return 0
       ;;
+    5)
+      echo "#$number: skipped (ambiguous Markdown before the section)"
+      return 0
+      ;;
     *)
       echo "::error::#$number: tick.pl failed with exit $rc"
       return 1

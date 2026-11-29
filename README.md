@@ -158,14 +158,18 @@ provable by those checks, so the merge is the proof.
   - A box is never ticked inside a fenced code block (`` ``` `` or `~~~`, matched
     by character and length; unclosed runs to the end), or when indented four or
     more spaces or by a tab (indented code, so nested boxes that deep are left
-    alone). A fence indented at most three spaces, or after a list marker, is
-    recognised, so one inside a list item works. A closing fence is indented at
-    most three spaces: a closer-looking line indented four or more is content of
-    a fence that opened at column 0, and stops the ticking when the fence opened
-    indented or after a list marker (its closer's indent cannot be known). A
-    fence-looking line indented four or more columns with no list marker could be
-    indented code or a fence in a list item the tool does not track, so it is not
-    taken as a fence and nothing after it is ticked.
+    alone). Only a fence at column 0 is tracked. It closes on the same character,
+    at least as long, indented at most three spaces; a closer-looking line
+    indented four or more is content.
+  - The tool gives up rather than model more Markdown: nothing more is ticked
+    from a fence-looking line that is indented or after a list marker (its end
+    depends on list nesting and dedents, so a fence inside a list item stops the
+    ticking), from a fence-looking line inside an HTML block or on a line that
+    held a comment or block tag (the pairing of fences would be unknowable), and
+    from a line of only `=` signs, one or two hyphens or a lone hyphen that does
+    not underline a plain text line. If that happens before the section has
+    started, the whole body is left alone (`skipped (ambiguous Markdown before the
+    section)`).
   - HTML comments and `<pre>`, `<script>`, `<style>` and `<textarea>` blocks hide
     their content, as does a line holding any part of one; markers inside an
     inline code span are ignored, but a marker after an unbalanced backtick

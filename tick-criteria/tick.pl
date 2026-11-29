@@ -3,7 +3,8 @@
 # Everything else, line endings, a byte-order mark and a missing final newline
 # included, passes through byte for byte. Exit codes: 0 done, 3 (output still
 # written) the body has no such section, 4 the heading is empty (nothing is read
-# or written).
+# or written), 5 (output unchanged) the Markdown before the section was too
+# ambiguous to trust any heading.
 #
 # A wrong tick is the failure to prevent, so the rule is: when in doubt, do not tick.
 #   - Headings end the section: ATX (any level, also an empty one) and setext (a
@@ -16,18 +17,18 @@
 #   - A box is "- [ ]" or "* [ ]" at a line start, indented by at most 3 spaces
 #     (4 or more spaces, or a tab, is indented code), followed by whitespace or the
 #     end of the line.
-#   - Fenced code is never ticked. A fence opens on ``` or ~~~ (3 or more),
-#     indented by at most 3 spaces or after list markers, so a fence inside a list
-#     item is seen; a backtick fence whose info string holds a backtick is an
-#     inline span and opens nothing. It closes on the same character, at least as
-#     long, with only whitespace after it, indented at most 3 spaces; unclosed, it
-#     runs to the end. A closer-looking line indented 4 or more is content of a
-#     fence opened at column 0, and stops the ticking when the opener was indented
-#     or after a list marker (the closer's indent cannot be known there).
-#     A fence-looking line indented 4 or more columns with no list marker is indented
-#     code or a fence in a list item whose content indent is not tracked: it is not
-#     taken as a fence, and nothing is ticked after it (a guessed fence could be
-#     "closed" by a later real one and invert the state).
+#   - Fenced code is never ticked. A fence at column 0 opens on ``` or ~~~ (3 or
+#     more); a backtick fence whose info string holds a backtick is an inline span
+#     and opens nothing. It closes on the same character, at least as long, with
+#     only whitespace after it, indented at most 3 spaces (a closer-looking line
+#     indented 4 or more is content); unclosed, it runs to the end.
+#   - The tool gives up rather than model more Markdown. It gives up (nothing more
+#     is ticked) at a fence-looking line that is indented or after a list marker
+#     (its end depends on list nesting and dedents), that is inside an HTML block
+#     or on a line that held a comment or block tag (the parity of fences would be
+#     unknowable), and at a line of only = signs, one or two hyphens or a lone
+#     hyphen that does not underline a plain text line. Before any section has
+#     started, giving up leaves the whole body alone and exits 5.
 #   - Any other HTML block (a line starting, after up to 3 spaces, with < and a
 #     letter or /) hides its lines up to the next blank line. A heading inside one,
 #     or glued after a comment or block opener, may end a section, never start one.
@@ -54,8 +55,8 @@ my $bom = '';
 $bom = $1 if @lines && $lines[0] =~ s/^(\xEF\xBB\xBF)//;
 print $bom;
 my ($in_section, $done, $found) = (0, 0, 0);
-my ($fence_char, $fence_len, $fence_listy) = ('', 0, 0);
-my $html_block = 0;
+my ($fence_char, $fence_len) = ('', 0);
+my ($html_block, $expect_underline, $ambiguous) = (0, 0, 0);
 my ($region, $region_stops) = ('', 0);
 my $prev = 'start';    # start, blank, heading or other: what the previous line was
 
@@ -73,6 +74,13 @@ sub heading {
     }
 }
 
+# Give up: nothing more is ticked in the body. Before any section has started the
+# whole body is left alone, and the exit code (5) says why.
+sub give_up {
+    ($in_section, $done) = (0, 1);
+    $ambiguous = 1;
+}
+
 sub nocode {
     my $s = shift;
     $s =~ s/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)//g;
@@ -88,16 +96,16 @@ for my $i (0 .. $#lines) {
     my $line = $lines[$i];
     (my $text = $line) =~ s/[\r\n]+\z//;
 
+    if ($expect_underline) {
+        $expect_underline = 0;
+        $prev = 'heading';
+        print $line;
+        next;
+    }
     if ($fence_len) {
-        if ($text =~ /^([ \t]*)(?:\Q$fence_char\E){$fence_len,}[ \t]*$/) {
-            my $indent = $1;
-            if ($indent !~ /^(?: {4}|[ \t]*\t)/) {
-                $fence_len = 0;
-                $prev = 'blank';
-            }
-            elsif ($fence_listy) {
-                ($in_section, $done) = (0, 1);
-            }
+        if ($text =~ /^([ \t]*)(?:\Q$fence_char\E){$fence_len,}[ \t]*$/ && $1 !~ /^(?: {4}|[ \t]*\t)/) {
+            $fence_len = 0;
+            $prev = 'blank';
         }
         print $line;
         next;
@@ -151,23 +159,26 @@ for my $i (0 .. $#lines) {
     if ($text =~ /^([ \t]*)((?:(?:[-*+]|\d+[.)])[ \t]+)*)(`{3,}|~{3,})(.*)$/
         && !(substr($3, 0, 1) eq '`' && $4 =~ /`/)) {
         my ($indent, $markers, $fence) = ($1, $2, $3);
-        if ($markers eq '' && $indent =~ /^(?: {4}|[ \t]*\t)/) {
-            ($in_section, $done) = (0, 1);
+        if ($in_html || $has_region || $markers ne '' || $indent ne '') {
+            give_up();
         }
         else {
             ($fence_char, $fence_len) = (substr($fence, 0, 1), length $fence);
-            $fence_listy = ($markers ne '' || $indent ne '') ? 1 : 0;
         }
     }
     elsif ($text =~ /^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/) {
         heading($1, $can_start);
         $kind = 'heading';
     }
+    elsif ($text =~ $underline) {
+        give_up() unless $text =~ /^ {0,3}-{3,}[ \t]*$/;
+    }
     elsif ($text =~ /\S/ && $text !~ /^(?: {4}|\t)/ && $text !~ $list_start
         && $text !~ /^ {0,3}>/ && $text !~ $underline
         && $i < $#lines && do { (my $next = $lines[$i + 1]) =~ s/[\r\n]+\z//; $next =~ $underline }) {
         heading($text, $can_start && $prev =~ /^(?:start|blank|heading)$/ ? 1 : 0);
         $kind = 'heading';
+        $expect_underline = 1;
     }
     elsif ($in_section && !$has_region && !$in_html) {
         $line =~ s/^([ ]{0,3}[-*][ \t]+)\[ \](?=[ \t\r\n]|\z)/$1\[x\]/;
@@ -176,4 +187,4 @@ for my $i (0 .. $#lines) {
     $prev = $kind;
     print $line;
 }
-exit($found ? 0 : 3);
+exit($found ? 0 : $ambiguous ? 5 : 3);
