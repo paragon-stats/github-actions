@@ -50,6 +50,7 @@ runs:
     # very same file. Consumers vendor a pinned copy and diff it against this one.
     - shell: bash
       env:
+        ACTION_PATH: ${{ github.action_path }}
         MESSAGE_FILE: ${{ inputs.message-file }}
         CHANGED_PATHS: ${{ inputs.changed-paths }}
         TYPES: ${{ inputs.types }}
@@ -61,4 +62,4 @@ runs:
         EXEMPT_PATTERN: ${{ inputs.exempt-pattern }}
       # Invoked via `bash` rather than by path: git records the file 100644 when
       # committed from a core.filemode=false (Windows) clone, which would exit 126.
-      run: bash "${{ github.action_path }}/check-commit-message.sh"
+      run: bash "$ACTION_PATH/check-commit-message.sh"
