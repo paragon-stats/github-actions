@@ -62,9 +62,10 @@ fi
 # silently skip the very check the pattern exists for.
 for pat in "$TYPES" "$RELEASE_TYPES" "$EXEMPT_PATTERN"; do
   rc=0
-  grep -qE -e "$pat" /dev/null 2>/dev/null || rc=$?
-  if [[ "$rc" -eq 2 ]]; then
-    echo "invalid extended regex in TYPES/RELEASE_TYPES/EXEMPT_PATTERN: $pat" >&2
+  err="$(grep -qE -e "$pat" /dev/null 2>&1)" || rc=$?
+  # Status 1 is "no match" on the empty input; anything above is grep failing.
+  if [[ "$rc" -gt 1 ]]; then
+    echo "invalid extended regex in TYPES/RELEASE_TYPES/EXEMPT_PATTERN: $pat (${err//$'\n'/ })" >&2
     exit 2
   fi
 done

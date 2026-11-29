@@ -193,6 +193,22 @@ jobs:
           changed-paths: '*'
           product-path: 'src'
 
+      # A pattern that does not compile is refused with grep's own message, so a
+      # maintainer sees why, not only that.
+      - name: fixture - an invalid pattern shows grep's message
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'ci: tidy\n' > "$RUNNER_TEMP/bad-msg.txt"
+          rc=0
+          out="$(MESSAGE_FILE="$RUNNER_TEMP/bad-msg.txt" EXEMPT_PATTERN='^(Merge |fixup!' TYPES_FILE=commit-types.txt \
+            bash check-commit-message/check-commit-message.sh 2>&1)" || rc=$?
+          [ "$rc" = "2" ] || { echo "::error::invalid pattern: expected exit 2, got $rc"; exit 1; }
+          case "$out" in
+            *'Unmatched ( or \('*) echo "OK: $out" ;;
+            *) echo "::error::invalid pattern: grep's message is missing from: $out"; exit 1 ;;
+          esac
+
       - name: assert
         shell: bash
         env:
@@ -302,7 +318,19 @@ jobs:
           major="${TAG%%.*}"
           minor="${TAG%.*}"
           for float in "$major" "$minor" latest; do
-            if [ "$(git rev-parse "refs/tags/$float^{commit}" 2>/dev/null || true)" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]; then
+            # show-ref exits 1 for a missing ref and 128 or more when git
+            # fails; only the first is "no floating tag yet".
+            exists=0
+            git show-ref --verify --quiet "refs/tags/$float" || exists=$?
+            case "$exists" in
+              0) at="$(git rev-parse "refs/tags/$float^{commit}")" ;;
+              1) at="" ;;
+              *)
+                echo "::error::could not look up the tag $float (git exit $exists)"
+                exit 1
+                ;;
+            esac
+            if [ "$at" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]; then
               # Lightweight pointers by design; -c overrides the tag.gpgSign=true
               # the signing step set, which would otherwise demand an editor.
               git -c tag.gpgSign=false tag -f "$float" "$TAG^{commit}"
