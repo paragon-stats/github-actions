@@ -132,17 +132,37 @@ provable by those checks, so the merge is the proof.
   `github.event.pull_request.merged == true`. The action checks the flag too and
   exits 0 with a line when the pull request was not merged.
 - **Issues:** read from GitHub's `closingIssuesReferences` on the pull request,
-  never parsed from text. An issue in another repository is skipped.
+  never parsed from text, and every page of them is read. An issue in another
+  repository is skipped. Only an issue that is closed is ticked: one that a pull
+  request merged into a non-default branch leaves open is skipped
+  (`skipped (still open)`). GitHub documents no ordering between the merge's
+  `closed` event and the issue closing, so an open issue is re-read up to three
+  times, five seconds apart, before it is skipped.
 - **Section:** the heading named by `heading` (default `Acceptance criteria`),
-  matched case-insensitively at any heading level, up to the next heading of any
-  level or the end of the body. Inside it `- [ ]` and `* [ ]` become `- [x]` and
-  `* [x]`, with leading spaces allowed. Other sections, such as "TDD
-  Requirements", are untouched, and so is everything else in the body, line
-  endings included. An issue whose body does not change is not edited.
-- **Code fences:** a line inside a fenced code block (` ``` ` or `~~~`) is an
-  example, not a criterion, and is never ticked.
+  matched case-insensitively at any heading level (ATX or setext), up to the next
+  heading of any level or the end of the body. Only the first section with that
+  heading is ticked. Inside it `- [ ]` and `* [ ]` become `- [x]` and `* [x]`
+  when whitespace or the end of the line follows the box. Other sections, such as
+  "TDD Requirements", are untouched, and so is everything else in the body, line
+  endings and a byte-order mark included. An issue whose body does not change is
+  not edited, and one whose body changed between the read and the write is
+  skipped.
+- **When in doubt, no tick.** A box is never ticked inside a fenced code block
+  (`` ``` `` or `~~~`, matched by character and length, unclosed runs to the
+  end), inside an HTML comment, on a line that holds a comment, or when indented
+  four or more spaces or by a tab (indented code, so nested boxes that deep are
+  left alone). A fence is recognised at any indent, so one inside a list item
+  works; an indented line that only looks like a fence also hides what follows it.
+  A `---` right under a text line is a setext heading and ends the section; a
+  `---` after a blank line or a list item is a thematic break and does not.
+- **Forks:** on a `pull_request` from a fork the token is read-only, so the action
+  exits 0 with a line saying criteria were not ticked. Do not switch the caller to
+  `pull_request_target` to get around it.
+- **Failures:** one issue failing does not stop the others; `edited` is still
+  written and the step then fails.
 - **Log:** one line per issue: `edited`, `already ticked`, `no "<heading>"
-  section` or `skipped (other repository: ...)`.
+  section`, `skipped (other repository: ...)`, `skipped (still open)` or
+  `skipped (body changed since it was read)`.
 - **Permissions:** the token needs `issues: write` and `pull-requests: read`.
 - **Output:** `edited`, the comma-separated numbers of the issues edited.
 
@@ -154,6 +174,11 @@ on:
 permissions:
   issues: write
   pull-requests: read
+
+# Two runs for one pull request would race on the same issue bodies.
+concurrency:
+  group: criteria-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   criteria:
