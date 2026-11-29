@@ -252,7 +252,7 @@ run_tick() {
   tick_rc=0
   tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_PR=7 FAKE_RENDERS="$fixtures" MERGED="${MERGED:-true}" HEAD_REPO="${HEAD_REPO-o/r}" \
     MERGED_AT="${MERGED_AT-2026-11-28T12:00:00Z}" \
-    PR_NUMBER=7 REPO=o/r HEADING="${TICK_HEADING-Acceptance criteria}" RETRY_DELAY=0 GITHUB_OUTPUT="$fake/out" \
+    PR_NUMBER=7 REPO=o/r HEADING="${TICK_HEADING-Acceptance criteria}" TRIES="${TICK_TRIES-3}" RETRY_DELAY="${TICK_RETRY_DELAY-0}" GITHUB_OUTPUT="$fake/out" \
     bash "$here/tick-criteria.sh" 2>&1)" || tick_rc=$?
 }
 
@@ -329,6 +329,29 @@ else
   expect_exit empty-heading-exits-2 2
   expect_line empty-heading-says-why "::error::the heading input must not be empty"
   expect_output empty-heading-writes-empty-output ""
+
+  # TRIES and RETRY_DELAY are plain digits or the run is refused before any call:
+  # `[[ -ge ]]` would evaluate a payload as arithmetic, and 08 would read as octal.
+  # The last payload would create $work/arith-ran if it were evaluated.
+  for bad in 'x' '1.5' '-1' '+2' '08' ' 3' '1234567890' '1+1' "a[\$(touch $work/arith-ran)]"; do
+    fake_new
+    TICK_TRIES="$bad" run_tick
+    expect_exit "tries-[$bad]-exits-2" 2
+    expect_line "tries-[$bad]-says-why" "::error::TRIES must be a whole number of at most nine digits, without a sign or a leading zero"
+    expect_output "tries-[$bad]-writes-empty-output" ""
+    fake_new
+    TICK_RETRY_DELAY="$bad" run_tick
+    expect_exit "retry-delay-[$bad]-exits-2" 2
+    expect_line "retry-delay-[$bad]-says-why" "::error::RETRY_DELAY must be a whole number of at most nine digits, without a sign or a leading zero"
+    expect_output "retry-delay-[$bad]-writes-empty-output" ""
+  done
+  if [[ ! -e "$work/arith-ran" ]]; then pass arithmetic-payload-not-evaluated; else fail "arithmetic payload was evaluated"; fi
+  # An empty value takes the default, and 0 is a whole number: both run on.
+  for ok in '' 0 7; do
+    fake_new
+    TICK_TRIES="$ok" TICK_RETRY_DELAY="$ok" MERGED=false run_tick
+    expect_exit "numeric-knob-[$ok]-accepted" 0
+  done
 
   # The GraphQL call fails, or the pull request is null: error, empty output, exit 1.
   fake_new

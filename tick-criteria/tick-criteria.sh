@@ -16,6 +16,21 @@ HEAD_REPO="${HEAD_REPO:-}"
 TRIES="${TRIES:-3}"
 RETRY_DELAY="${RETRY_DELAY:-5}"
 
+# Both feed `[[ -ge ]]` or `sleep`: `[[ ]]` evaluates an operand as arithmetic, so
+# anything but plain digits could run an expression, and a leading zero reads as
+# octal. The message is fixed text; the rejected value is never echoed.
+readonly WHOLE_NUMBER='^(0|[1-9][0-9]{0,8})$'
+require_whole_number() {
+  local var_name="$1" var_value="$2"
+  if [[ ! "$var_value" =~ $WHOLE_NUMBER ]]; then
+    echo "::error::$var_name must be a whole number of at most nine digits, without a sign or a leading zero"
+    echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
+    exit 2
+  fi
+}
+require_whole_number TRIES "$TRIES"
+require_whole_number RETRY_DELAY "$RETRY_DELAY"
+
 if [[ -z "${HEADING//[[:space:]]/}" ]]; then
   echo "::error::the heading input must not be empty"
   echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
