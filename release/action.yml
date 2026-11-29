@@ -111,8 +111,6 @@ runs:
         VCS_RELEASE: ${{ inputs.vcs-release }}
       run: |
         set -euo pipefail
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         pip install --quiet --only-binary :all: python-semantic-release==10.6.2
         case "$VCS_RELEASE" in
           true)  vcs_flag=--vcs-release ;;

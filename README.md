@@ -109,7 +109,11 @@ A consuming repo must provide (all enforced fail-closed by the action):
    ```
 
 4. **`gpg-private-key`** — the org's passphrase-less signing key secret;
-   empty means unsigned tags.
+   empty means unsigned tags. The tagger is the tool's `commit_author`
+   (default `semantic-release <semantic-release>`), not the runner's git
+   identity: set `commit_author = "Name <address>"` in your own
+   `[tool.semantic_release]` to the name and address on the signing key's user
+   id, or GitHub shows the tags as not Verified.
 5. **`vcs-release` choice** — `'true'` (default) lets the action create the
    Release; `'false'` pushes the tag only, for repos with **immutable
    releases** that attach build assets: their publish job creates the Release
