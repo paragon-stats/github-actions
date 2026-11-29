@@ -193,7 +193,7 @@ proof_html changed-text 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><
 # --- the GitHub path, against a fake gh ---------------------------------
 
 have_jq=0
-if command -v jq > /dev/null 2>&1; then have_jq=1; fi
+if [ -n "$(type -P jq)" ]; then have_jq=1; fi
 
 fake_new() {
   fake="$(mktemp -d "$work/fake.XXXXXX")"

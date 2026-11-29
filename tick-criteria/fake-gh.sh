@@ -60,8 +60,7 @@ die() { echo "fake gh: $*" >&2; exit 1; }
 case "$target" in
   graphql)
     [ "$paginate" = 1 ] || die "graphql call without --paginate"
-    # shellcheck disable=SC2016  # the literal GraphQL variable name
-    [[ "$query" == *'$endCursor'* ]] || die 'graphql query lacks $endCursor'
+    [[ "$query" == *"\$endCursor"* ]] || die "graphql query lacks \$endCursor"
     [[ "$query" == *'pageInfo { hasNextPage endCursor }'* ]] || die "graphql query lacks pageInfo { hasNextPage endCursor }"
     [[ "$query" == *closingIssuesReferences* ]] || die "graphql query lacks closingIssuesReferences"
     [ "$owner" = "${FAKE_REPO%%/*}" ] || die "graphql owner is '$owner', want ${FAKE_REPO%%/*}"
@@ -100,7 +99,9 @@ case "$target" in
       cat > "$dir/patch-$n.json"
       [ ! -e "$dir/fail-$n" ] || die "HTTP 403: forbidden"
     else
-      c=$(($(cat "$dir/count-$n" 2>/dev/null || echo 0) + 1))
+      prev=0
+      [ ! -e "$dir/count-$n" ] || prev=$(cat "$dir/count-$n")
+      c=$((prev + 1))
       echo "$c" > "$dir/count-$n"
       [ ! -e "$dir/fail-get-$n" ] || die "HTTP 500 reading issue $n"
       [ ! -e "$dir/fail-get-$n.$c" ] || die "HTTP 500 reading issue $n (read $c)"

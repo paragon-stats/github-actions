@@ -148,9 +148,9 @@ tick_issue() {
   edited="${edited:+$edited,}$number"
 }
 
-# The $names below are GraphQL variables, not shell ones.
-# shellcheck disable=SC2016
-query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+# The quoted here-document keeps the GraphQL $names literal.
+query="$(cat <<'GRAPHQL'
+query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $pr) {
       closingIssuesReferences(first: 100, after: $endCursor) {
@@ -159,7 +159,9 @@ query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
       }
     }
   }
-}'
+}
+GRAPHQL
+)"
 if ! gh api graphql --paginate -f query="$query" -f owner="$owner" -f name="$name" -F pr="$PR_NUMBER" \
   --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "\(.number)\t\(.repository.nameWithOwner)"' \
   > "$work/issues.tsv"; then
