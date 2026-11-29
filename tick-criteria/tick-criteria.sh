@@ -8,6 +8,7 @@
 # `edited` to $GITHUB_OUTPUT. One issue failing does not stop the others; the exit is then 1.
 set -euo pipefail
 
+readonly EMPTY_EDITED="edited="
 : "${GITHUB_OUTPUT:=/dev/stdout}"
 HEAD_REPO="${HEAD_REPO:-}"
 # GitHub closes the issue as part of the merge, but its docs promise no ordering
@@ -15,28 +16,28 @@ HEAD_REPO="${HEAD_REPO:-}"
 TRIES="${TRIES:-3}"
 RETRY_DELAY="${RETRY_DELAY:-5}"
 
-if [ -z "${HEADING//[[:space:]]/}" ]; then
+if [[ -z "${HEADING//[[:space:]]/}" ]]; then
   echo "::error::the heading input must not be empty"
-  echo "edited=" >> "$GITHUB_OUTPUT"
+  echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
   exit 2
 fi
 # The heading is printed in log lines: a control character could carry a newline
 # and start a workflow command on a line of its own.
 if [[ "$HEADING" == *[[:cntrl:]]* ]]; then
   echo "::error::the heading input must not contain a control character"
-  echo "edited=" >> "$GITHUB_OUTPUT"
+  echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
   exit 2
 fi
-if [ "$MERGED" != "true" ]; then
+if [[ "$MERGED" != "true" ]]; then
   echo "pull request #$PR_NUMBER was not merged; nothing to tick"
-  echo "edited=" >> "$GITHUB_OUTPUT"
+  echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
   exit 0
 fi
 # A fork's pull_request token is read-only. A deleted fork has no head repository
 # (empty here), so anything but this repository counts as a fork.
-if [ "${HEAD_REPO,,}" != "${REPO,,}" ]; then
+if [[ "${HEAD_REPO,,}" != "${REPO,,}" ]]; then
   echo "pull request #$PR_NUMBER: its head repository '$HEAD_REPO' is not $REPO (a fork or a deleted repository): criteria were not ticked because the token cannot write"
-  echo "edited=" >> "$GITHUB_OUTPUT"
+  echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
   exit 0
 fi
 
@@ -56,8 +57,9 @@ edited=""
 # render FILE OUT: GitHub's HTML for the Markdown in FILE. The text goes through
 # stdin as JSON, never as an argument, so any content is safe.
 render() {
-  jq -Rs --arg c "$REPO" '{text: ., mode: "gfm", context: $c}' < "$1" \
-    | gh api -X POST markdown --input - > "$2"
+  local source_file="$1" out_file="$2"
+  jq -Rs --arg c "$REPO" '{text: ., mode: "gfm", context: $c}' < "$source_file" \
+    | gh api -X POST markdown --input - > "$out_file"
 }
 
 # Runs inside an `if`, where `set -e` is off: every step returns on failure itself.
@@ -70,8 +72,8 @@ tick_issue() {
     fi
     state="$(jq -r .state "$work/issue.json")" \
       || { echo "::error::#$number: could not read the state of the issue"; return 1; }
-    [ "$state" = "closed" ] && break
-    if [ "$attempt" -ge "$TRIES" ]; then
+    [[ "$state" == "closed" ]] && break
+    if [[ "$attempt" -ge "$TRIES" ]]; then
       echo "#$number: skipped (still open)"
       return 0
     fi
@@ -94,11 +96,11 @@ tick_issue() {
       ;;
   esac
   closed_s="$(jq -r '.closed_at | fromdateiso8601' "$work/issue.json")" || closed_s=""
-  if [ -z "$merged_s" ] || [ -z "$closed_s" ]; then
+  if [[ -z "$merged_s" ]] || [[ -z "$closed_s" ]]; then
     echo "#$number: skipped (cannot compare the close time with the merge time)"
     return 0
   fi
-  if [ "$closed_s" -lt $((merged_s - SLACK)) ]; then
+  if [[ "$closed_s" -lt $((merged_s - SLACK)) ]]; then
     echo "#$number: skipped (closed before this merge)"
     return 0
   fi
@@ -166,18 +168,18 @@ if ! gh api graphql --paginate -f query="$query" -f owner="$owner" -f name="$nam
   --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "\(.number)\t\(.repository.nameWithOwner)"' \
   > "$work/issues.tsv"; then
   echo "::error::could not read the issues pull request #$PR_NUMBER closes"
-  echo "edited=" >> "$GITHUB_OUTPUT"
+  echo "$EMPTY_EDITED" >> "$GITHUB_OUTPUT"
   exit 1
 fi
 
-if [ ! -s "$work/issues.tsv" ]; then
+if [[ ! -s "$work/issues.tsv" ]]; then
   echo "pull request #$PR_NUMBER closes no issues"
 fi
 
 failed=0
 # fd 3, so nothing inside the loop can read the list from stdin.
 while IFS=$'\t' read -r -u 3 number issue_repo; do
-  if [ "$issue_repo" != "$REPO" ]; then
+  if [[ "$issue_repo" != "$REPO" ]]; then
     echo "#$number: skipped (other repository: $issue_repo)"
     continue
   fi

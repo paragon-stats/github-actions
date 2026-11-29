@@ -15,15 +15,28 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 rc=0
 
-pass() { echo "OK: $1"; }
-fail() { echo "::error::$1"; rc=1; }
+pass() {
+  local message="$1"
+  echo "OK: $message"
+}
+fail() {
+  local message="$1"
+  echo "::error::$message"
+  rc=1
+}
+
+readonly AC_HEADING='Acceptance criteria'
+readonly AC_BODY=$'### Acceptance criteria\n- [ ] a\n'
+readonly AC_BODY_TICKED=$'### Acceptance criteria\n- [x] a\n'
+readonly AC_BODY_B=$'### Acceptance criteria\n- [ ] b\n'
+readonly EDITED_9="#9: edited"
 
 check() {
-  local name="$1" input="$2" expected="$3" want_count="$4" heading="${5-Acceptance criteria}" want_exit="${6:-0}" got=0 count
+  local name="$1" input="$2" expected="$3" want_count="$4" heading="${5-$AC_HEADING}" want_exit="${6:-0}" got=0 count
   printf '%s' "$input" > "$work/in"
   printf '%s' "$expected" > "$work/want"
   count="$(HEADING="$heading" perl "$here/candidate.pl" "$work/out" < "$work/in")" || got=$?
-  if [ "$got" = "$want_exit" ] && [ "$count" = "$want_count" ] && cmp -s "$work/out" "$work/want"; then
+  if [[ "$got" == "$want_exit" ]] && [[ "$count" == "$want_count" ]] && cmp -s "$work/out" "$work/want"; then
     pass "$name"
   else
     fail "$name: exit $got (want $want_exit), count $count (want $want_count) or output differs"
@@ -47,9 +60,9 @@ check already-ticked \
 
 check no-section \
   $'### Objective\n- [ ] a\n' \
-  $'### Objective\n- [ ] a\n' 0 'Acceptance criteria' 3
+  $'### Objective\n- [ ] a\n' 0 "$AC_HEADING" 3
 
-check empty-body '' '' 0 'Acceptance criteria' 3
+check empty-body '' '' 0 "$AC_HEADING" 3
 
 check second-section-untouched \
   $'### Acceptance criteria\n- [ ] a\n### TDD Requirements\n- [ ] b\n' \
@@ -101,7 +114,7 @@ check heading-with-closing-hashes-and-indent \
 
 check heading-input-is-matched-whole \
   $'### Acceptance criteria and more\n- [ ] a\n' \
-  $'### Acceptance criteria and more\n- [ ] a\n' 0 'Acceptance criteria' 3
+  $'### Acceptance criteria and more\n- [ ] a\n' 0 "$AC_HEADING" 3
 
 check custom-heading \
   $'### Done when\n- [ ] a\n### Acceptance criteria\n- [ ] b\n' \
@@ -109,11 +122,11 @@ check custom-heading \
 
 check not-a-heading-without-a-space \
   $'#Acceptance criteria\n- [ ] a\n' \
-  $'#Acceptance criteria\n- [ ] a\n' 0 'Acceptance criteria' 3
+  $'#Acceptance criteria\n- [ ] a\n' 0 "$AC_HEADING" 3
 
 check seven-hashes-is-not-a-heading \
   $'####### Acceptance criteria\n- [ ] a\n' \
-  $'####### Acceptance criteria\n- [ ] a\n' 0 'Acceptance criteria' 3
+  $'####### Acceptance criteria\n- [ ] a\n' 0 "$AC_HEADING" 3
 
 check indented-nested-plus-numbered-and-quoted-are-left-alone \
   "$AC"$'+ [ ] plus\n1. [ ] one\n> - [ ] quoted\n  - [ ] nested\n\t- [ ] tab\n- [ ]x\n-  [ ] two spaces\n- [ ] real\n' \
@@ -143,18 +156,18 @@ check ampersand-heading \
 
 # proof CASE K WANT [HEADING]: proof.pl on the recorded old and new renders of CASE.
 proof() {
-  local c="$1" k="$2" want="$3" heading="${4-Acceptance criteria}" got=0
+  local c="$1" k="$2" want="$3" heading="${4-$AC_HEADING}" got=0
   perl "$here/proof.pl" "$heading" "$k" "$fixtures/$c.old.html" "$fixtures/$c.new.html" 2> "$work/why" || got=$?
-  if [ "$got" = "$want" ]; then pass "proof-$c"; else fail "proof-$c: exit $got, want $want: $(cat "$work/why")"; fi
+  if [[ "$got" == "$want" ]]; then pass "proof-$c"; else fail "proof-$c: exit $got, want $want: $(cat "$work/why")"; fi
 }
 
 # proof_html NAME HEADING K WANT OLD NEW: proof.pl on hand-made HTML.
 proof_html() {
-  local name="$1" heading="$2" k="$3" want="$4" got=0
-  printf '%s' "$5" > "$work/h.old.html"
-  printf '%s' "$6" > "$work/h.new.html"
+  local name="$1" heading="$2" k="$3" want="$4" old_html="$5" new_html="$6" got=0
+  printf '%s' "$old_html" > "$work/h.old.html"
+  printf '%s' "$new_html" > "$work/h.new.html"
   perl "$here/proof.pl" "$heading" "$k" "$work/h.old.html" "$work/h.new.html" 2> "$work/why" || got=$?
-  if [ "$got" = "$want" ]; then pass "proof-html-$name"; else fail "proof-html-$name: exit $got, want $want: $(cat "$work/why")"; fi
+  if [[ "$got" == "$want" ]]; then pass "proof-html-$name"; else fail "proof-html-$name: exit $got, want $want: $(cat "$work/why")"; fi
 }
 BOX_OFF='<input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task">'
 BOX_ON='<input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked="">'
@@ -181,19 +194,19 @@ proof inject 2 1
 if [[ "$(cat "$work/why")" == *INJECTED* || "$(cat "$work/why")" == *secret* ]]; then fail "proof reason carries issue text: $(cat "$work/why")"; else pass proof-reason-has-no-issue-text; fi
 
 proof_html entity-heading 'Q&A' 1 0 "<h2>Q&amp;A</h2><ul><li>$BOX_OFF a</li></ul>" "<h2>Q&amp;A</h2><ul><li>$BOX_ON a</li></ul>"
-proof_html nested-tags-in-heading 'Acceptance criteria' 1 0 "<h2><em>Acceptance</em> <code>criteria</code></h2><ul><li>$BOX_OFF a</li></ul>" "<h2><em>Acceptance</em> <code>criteria</code></h2><ul><li>$BOX_ON a</li></ul>"
-proof_html attribute-order 'Acceptance criteria' 1 0 "<h2>Acceptance criteria</h2><li><input class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\"> a</li>" "<h2>Acceptance criteria</h2><li><input checked=\"\" class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\"> a</li>"
-proof_html uppercase-input-is-refused 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>${BOX_OFF^^} a</li>" "<h2>Acceptance criteria</h2><li>${BOX_ON^^} a</li>"
-proof_html other-heading 'Acceptance criteria' 1 1 "<h2>Other</h2><li>$BOX_OFF a</li>" "<h2>Other</h2><li>$BOX_ON a</li>"
-proof_html heading-between-box-and-section 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><h3>Sub</h3><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><h3>Sub</h3><li>$BOX_ON a</li>"
-proof_html unticked-box-is-refused 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>$BOX_ON a</li>" "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>"
-proof_html box-count-differs 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><li>$BOX_ON a</li><li>$BOX_OFF b</li>"
-proof_html changed-text 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><li>$BOX_ON b</li>"
+proof_html nested-tags-in-heading "$AC_HEADING" 1 0 "<h2><em>Acceptance</em> <code>criteria</code></h2><ul><li>$BOX_OFF a</li></ul>" "<h2><em>Acceptance</em> <code>criteria</code></h2><ul><li>$BOX_ON a</li></ul>"
+proof_html attribute-order "$AC_HEADING" 1 0 "<h2>Acceptance criteria</h2><li><input class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\"> a</li>" "<h2>Acceptance criteria</h2><li><input checked=\"\" class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\"> a</li>"
+proof_html uppercase-input-is-refused "$AC_HEADING" 1 1 "<h2>Acceptance criteria</h2><li>${BOX_OFF^^} a</li>" "<h2>Acceptance criteria</h2><li>${BOX_ON^^} a</li>"
+proof_html other-heading "$AC_HEADING" 1 1 "<h2>Other</h2><li>$BOX_OFF a</li>" "<h2>Other</h2><li>$BOX_ON a</li>"
+proof_html heading-between-box-and-section "$AC_HEADING" 1 1 "<h2>Acceptance criteria</h2><h3>Sub</h3><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><h3>Sub</h3><li>$BOX_ON a</li>"
+proof_html unticked-box-is-refused "$AC_HEADING" 1 1 "<h2>Acceptance criteria</h2><li>$BOX_ON a</li>" "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>"
+proof_html box-count-differs "$AC_HEADING" 1 1 "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><li>$BOX_ON a</li><li>$BOX_OFF b</li>"
+proof_html changed-text "$AC_HEADING" 1 1 "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><li>$BOX_ON b</li>"
 
 # --- the GitHub path, against a fake gh ---------------------------------
 
 have_jq=0
-if [ -n "$(type -P jq)" ]; then have_jq=1; fi
+if [[ -n "$(type -P jq)" ]]; then have_jq=1; fi
 
 fake_new() {
   fake="$(mktemp -d "$work/fake.XXXXXX")"
@@ -208,25 +221,31 @@ fake_new() {
 fake_graph_page() {
   local page="$1"
   shift
+  local issues=("$@")
   jq -n '{data: {repository: {pullRequest: {closingIssuesReferences: {nodes:
-    [$ARGS.positional[] | split(":") | {number: (.[0] | tonumber), repository: {nameWithOwner: .[1]}}]}}}}}' --args "$@" > "$fake/graphql.$page.json"
+    [$ARGS.positional[] | split(":") | {number: (.[0] | tonumber), repository: {nameWithOwner: .[1]}}]}}}}}' --args "${issues[@]}" > "$fake/graphql.$page.json"
 }
-fake_graph() { fake_graph_page 1 "$@"; }
+fake_graph() {
+  local issues=("$@")
+  fake_graph_page 1 "${issues[@]}"
+}
 
 # fake_issue NUMBER STATE BODY [SUFFIX]. A closed issue is closed as completed 30
 # seconds after the merge unless REASON ("null" for none) or CLOSED_AT say otherwise.
 fake_issue() {
   local closed_at="${CLOSED_AT-2026-11-28T12:00:30Z}" reason="${REASON-completed}"
-  [ "$2" != open ] || { closed_at=null; reason=null; }
-  jq -n --arg s "$2" --arg b "$3" --arg r "$reason" --arg c "$closed_at" \
+  local number="$1" state="$2" body="$3" suffix="${4:-}"
+  [[ "$state" != open ]] || { closed_at=null; reason=null; }
+  jq -n --arg s "$state" --arg b "$body" --arg r "$reason" --arg c "$closed_at" \
     '{state: $s, body: $b, state_reason: (if $r == "null" then null else $r end), closed_at: (if $c == "null" then null else $c end)}' \
-    > "$fake/issue-$1${4:+.$4}.json"
+    > "$fake/issue-$number${suffix:+.$suffix}.json"
 }
 
 # fake_issue_file NUMBER CASE: a closed issue whose body is fixtures/CASE.old.md.
 fake_issue_file() {
-  jq -n --rawfile b "$fixtures/$2.old.md" \
-    '{state: "closed", body: $b, state_reason: "completed", closed_at: "2026-11-28T12:00:30Z"}' > "$fake/issue-$1.json"
+  local number="$1" case_name="$2"
+  jq -n --rawfile b "$fixtures/$case_name.old.md" \
+    '{state: "closed", body: $b, state_reason: "completed", closed_at: "2026-11-28T12:00:30Z"}' > "$fake/issue-$number.json"
 }
 
 run_tick() {
@@ -238,44 +257,50 @@ run_tick() {
 }
 
 expect_line() { # name text
-  if [[ "$tick_out" == *"$2"* ]]; then pass "$1"; else fail "$1: no \"$2\" in output: $tick_out"; fi
+  local name="$1" text="$2"
+  if [[ "$tick_out" == *"$text"* ]]; then pass "$name"; else fail "$name: no \"$text\" in output: $tick_out"; fi
 }
 expect_exit() { # name want
-  if [ "$tick_rc" = "$2" ]; then pass "$1"; else fail "$1: exit $tick_rc, want $2: $tick_out"; fi
+  local name="$1" want="$2"
+  if [[ "$tick_rc" == "$want" ]]; then pass "$name"; else fail "$name: exit $tick_rc, want $want: $tick_out"; fi
 }
 expect_output() { # name want
-  if grep -qxF "edited=$2" "$fake/out"; then pass "$1"; else fail "$1: GITHUB_OUTPUT is $(cat "$fake/out"), want edited=$2"; fi
+  local name="$1" want="$2"
+  if grep -qxF "edited=$want" "$fake/out"; then pass "$name"; else fail "$name: GITHUB_OUTPUT is $(cat "$fake/out"), want edited=$want"; fi
 }
 expect_no_patch() { # name number
-  if [ ! -e "$fake/patch-$2.json" ]; then pass "$1"; else fail "$1: issue $2 was patched"; fi
+  local name="$1" number="$2"
+  if [[ ! -e "$fake/patch-$number.json" ]]; then pass "$name"; else fail "$name: issue $number was patched"; fi
 }
 expect_patch_file() { # name number file
+  local name="$1" number="$2" file="$3"
   rm -f "$work/got"
-  if [ -e "$fake/patch-$2.json" ] && jq -j .body "$fake/patch-$2.json" > "$work/got" && cmp -s "$work/got" "$3"; then
-    pass "$1"
+  if [[ -e "$fake/patch-$number.json" ]] && jq -j .body "$fake/patch-$number.json" > "$work/got" && cmp -s "$work/got" "$file"; then
+    pass "$name"
   else
-    fail "$1: recorded body differs from $3"
+    fail "$name: recorded body differs from $file"
   fi
 }
 expect_renders() { # name count
-  local n=0
-  [ ! -e "$fake/renders" ] || n="$(wc -l < "$fake/renders")"
-  if [ "$((n + 0))" = "$2" ]; then pass "$1"; else fail "$1: $n render calls, want $2"; fi
+  local name="$1" want="$2" n=0
+  [[ ! -e "$fake/renders" ]] || n="$(wc -l < "$fake/renders")"
+  if [[ "$((n + 0))" == "$want" ]]; then pass "$name"; else fail "$name: $n render calls, want $want"; fi
 }
 expect_patch_body() { # name number expected
-  printf '%s' "$3" > "$work/want"
+  local name="$1" number="$2" expected="$3"
+  printf '%s' "$expected" > "$work/want"
   rm -f "$work/got"
-  if [ -e "$fake/patch-$2.json" ] && jq -j .body "$fake/patch-$2.json" > "$work/got" && cmp -s "$work/got" "$work/want"; then
-    pass "$1"
+  if [[ -e "$fake/patch-$number.json" ]] && jq -j .body "$fake/patch-$number.json" > "$work/got" && cmp -s "$work/got" "$work/want"; then
+    pass "$name"
   else
-    fail "$1: recorded body differs"
-    [ ! -e "$work/got" ] || diff <(od -c "$work/want") <(od -c "$work/got") || true
+    fail "$name: recorded body differs"
+    [[ ! -e "$work/got" ]] || diff <(od -c "$work/want") <(od -c "$work/got") || true
   fi
 }
 
-if [ "$have_jq" = 0 ] && { [ "${CI:-}" = true ] || [ "${CI:-}" = 1 ]; }; then
+if [[ "$have_jq" == 0 ]] && { [[ "${CI:-}" == true ]] || [[ "${CI:-}" == 1 ]]; }; then
   fail "jq is missing and CI is set: the GitHub-path cases must run"
-elif [ "$have_jq" = 0 ]; then
+elif [[ "$have_jq" == 0 ]]; then
   echo "SKIP: the GitHub-path cases need jq, which is not installed here (CI runs them)"
 else
   # Not merged and fork run with no gh data at all: a call would fail.
@@ -324,8 +349,8 @@ else
   fake_new
   fake_graph_page 1 51:o/r
   fake_graph_page 2 52:o/r
-  fake_issue 51 closed $'### Acceptance criteria\n- [ ] a\n'
-  fake_issue 52 closed $'### Acceptance criteria\n- [ ] b\n'
+  fake_issue 51 closed "$AC_BODY"
+  fake_issue 52 closed "$AC_BODY_B"
   run_tick
   expect_exit two-pages-exit-0 0
   expect_output two-pages-are-both-edited "51,52"
@@ -333,8 +358,8 @@ else
   # A failing read of one issue is reported; the others proceed.
   fake_new
   fake_graph 61:o/r 62:o/r
-  fake_issue 61 closed $'### Acceptance criteria\n- [ ] a\n'
-  fake_issue 62 closed $'### Acceptance criteria\n- [ ] b\n'
+  fake_issue 61 closed "$AC_BODY"
+  fake_issue 62 closed "$AC_BODY_B"
   : > "$fake/fail-get-61"
   run_tick
   expect_exit failed-read-exits-non-zero 1
@@ -359,9 +384,9 @@ else
   body12=$'### Acceptance criteria\r\n- [ ] say "hi" \\ $HOME `x` | y \'z\'\r\n\r\n### TDD Requirements\r\n- [ ] keep\r\n'
   fake_issue 11 closed "$body11"
   fake_issue 12 closed "$body12"
-  fake_issue 14 open $'### Acceptance criteria\n- [ ] a\n'
+  fake_issue 14 open "$AC_BODY"
   fake_issue 15 closed $'### Other\n- [ ] a\n'
-  fake_issue 16 closed $'### Acceptance criteria\n- [x] a\n'
+  fake_issue 16 closed "$AC_BODY_TICKED"
   run_tick
   expect_exit github-path-exits-0 0
   expect_patch_body body-with-leading-at-and-two-trailing-newlines 11 $'@leader\n\n### Acceptance criteria\n- [x] a\n\n'
@@ -373,13 +398,13 @@ else
   expect_line no-section-line "#15: no \"Acceptance criteria\" section"
   expect_line already-ticked-line "#16: already ticked"
   for n in 13 14 15 16; do expect_no_patch "issue-$n-is-not-patched" "$n"; done
-  if [ "$(cat "$fake/count-14")" = 3 ]; then pass open-issue-is-retried-three-times; else fail "open issue fetched $(cat "$fake/count-14") times, want 3"; fi
+  if [[ "$(cat "$fake/count-14")" == 3 ]]; then pass open-issue-is-retried-three-times; else fail "open issue fetched $(cat "$fake/count-14") times, want 3"; fi
 
   # A failed PATCH does not stop the other issues; the job still fails.
   fake_new
   fake_graph 21:o/r 22:o/r
-  fake_issue 21 closed $'### Acceptance criteria\n- [ ] a\n'
-  fake_issue 22 closed $'### Acceptance criteria\n- [ ] b\n'
+  fake_issue 21 closed "$AC_BODY"
+  fake_issue 22 closed "$AC_BODY_B"
   : > "$fake/fail-21"
   run_tick
   expect_exit failed-patch-exits-non-zero 1
@@ -390,7 +415,7 @@ else
   # The body changed between the read and the write: leave it alone.
   fake_new
   fake_graph 31:o/r
-  fake_issue 31 closed $'### Acceptance criteria\n- [ ] a\n' 1
+  fake_issue 31 closed "$AC_BODY" 1
   fake_issue 31 closed $'### Acceptance criteria\n- [ ] a\n- [ ] added meanwhile\n' 2
   run_tick
   expect_exit changed-body-exits-0 0
@@ -401,18 +426,18 @@ else
   # GitHub may close the issue a moment after the event: a bounded retry.
   fake_new
   fake_graph 41:o/r
-  fake_issue 41 open $'### Acceptance criteria\n- [ ] a\n' 1
-  fake_issue 41 closed $'### Acceptance criteria\n- [ ] a\n' 2
-  fake_issue 41 closed $'### Acceptance criteria\n- [ ] a\n' 3
+  fake_issue 41 open "$AC_BODY" 1
+  fake_issue 41 closed "$AC_BODY" 2
+  fake_issue 41 closed "$AC_BODY" 3
   run_tick
   expect_output issue-closed-after-a-retry-is-edited "41"
-  expect_patch_body issue-closed-after-a-retry-body 41 $'### Acceptance criteria\n- [x] a\n'
+  expect_patch_body issue-closed-after-a-retry-body 41 "$AC_BODY_TICKED"
 
   # An issue this merge did not close is left alone: closed as not planned, closed
   # before the merge (beyond the 60 s slack), or with times that cannot be compared.
   fake_new
   fake_graph 81:o/r 82:o/r 83:o/r 84:o/r 85:o/r 86:o/r
-  body=$'### Acceptance criteria\n- [ ] a\n'
+  body="$AC_BODY"
   REASON=not_planned fake_issue 81 closed "$body"
   CLOSED_AT=2026-11-28T11:50:00Z fake_issue 82 closed "$body"
   CLOSED_AT=2026-11-28T11:59:30Z fake_issue 83 closed "$body"
@@ -432,7 +457,7 @@ else
 
   fake_new
   fake_graph 87:o/r
-  fake_issue 87 closed $'### Acceptance criteria\n- [ ] a\n'
+  fake_issue 87 closed "$AC_BODY"
   MERGED_AT='' run_tick
   expect_line missing-merge-time-line "#87: skipped (cannot compare the close time with the merge time)"
   expect_no_patch missing-merge-time-is-not-patched 87
@@ -442,7 +467,7 @@ else
   fake_new
   fake_graph 91:o/r 92:o/r
   printf '%s' 'not json' > "$fake/issue-91.json"
-  fake_issue 92 closed $'### Acceptance criteria\n- [ ] a\n'
+  fake_issue 92 closed "$AC_BODY"
   : > "$fake/fail-get-92.2"
   run_tick
   expect_exit unreadable-json-and-failed-reread-exit-1 1
@@ -460,7 +485,7 @@ else
     fake_issue_file 9 "$c"
     run_tick
     expect_exit "case-$c-exits-0" 0
-    expect_line "case-$c-is-edited" "#9: edited"
+    expect_line "case-$c-is-edited" "$EDITED_9"
     expect_patch_file "case-$c-patch-is-the-candidate" 9 "$fixtures/$c.new.md"
     expect_output "case-$c-output" 9
     expect_renders "case-$c-renders-twice" 2
@@ -489,7 +514,7 @@ else
   # Already ticked and no section need no render at all.
   fake_new
   fake_graph 9:o/r 10:o/r
-  fake_issue 9 closed $'### Acceptance criteria\n- [x] a\n'
+  fake_issue 9 closed "$AC_BODY_TICKED"
   fake_issue 10 closed $'### Other\n- [ ] a\n'
   run_tick
   expect_renders no-render-without-a-candidate 0
@@ -510,7 +535,8 @@ else
   fake_render_call() { # JSON, then the flags to gh
     local json="$1"
     shift
-    printf '%s' "$json" | env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_RENDERS="$fixtures" gh api "$@" > "$work/fake-call.out" 2>&1
+    local gh_args=("$@")
+    printf '%s' "$json" | env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" FAKE_REPO=o/r FAKE_RENDERS="$fixtures" gh api "${gh_args[@]}" > "$work/fake-call.out" 2>&1
   }
   good='{"text":"### Acceptance criteria\n- [ ] a\n","mode":"gfm","context":"o/r"}'
   if fake_render_call "$good" -X POST markdown --input -; then pass fake-accepts-a-good-render-call; else fail "fake rejects a good render call: $(cat "$work/fake-call.out")"; fi
@@ -532,8 +558,8 @@ else
   expect_exit injection-body-exits-0 0
   expect_no_patch injection-body-is-not-patched 9
   if [[ "$tick_out" == *INJECTED* || "$tick_out" == *add-mask* || "$tick_out" == *secret* ]]; then fail "issue text reached the log: $tick_out"; else pass injection-text-is-not-logged; fi
-  stray="$(printf '%s\n' "$tick_out" | while IFS= read -r l; do case "$l" in ::*) [ "$l" = "$warning" ] || echo "$l" ;; esac; done)"
-  if [ -z "$stray" ]; then pass no-log-line-starts-with-a-workflow-command-but-the-warning; else fail "stray workflow command: $stray"; fi
+  stray="$(printf '%s\n' "$tick_out" | while IFS= read -r l; do case "$l" in ::*) [[ "$l" == "$warning" ]] || echo "$l" ;; *) ;; esac; done)"  # only lines starting with :: matter; the rest are fine
+  if [[ -z "$stray" ]]; then pass no-log-line-starts-with-a-workflow-command-but-the-warning; else fail "stray workflow command: $stray"; fi
   expect_line injection-body-warns "$warning"
 
   # A heading input with a control character could start a workflow command.
@@ -560,7 +586,7 @@ else
   fake_graph 9:o/r
   fake_issue_file 9 amp-heading
   TICK_HEADING='Q&A' run_tick
-  expect_line ampersand-heading-is-edited "#9: edited"
+  expect_line ampersand-heading-is-edited "$EDITED_9"
   expect_patch_file ampersand-heading-patch 9 "$fixtures/amp-heading.new.md"
   fake_new
   fake_graph 9:o/r
@@ -585,15 +611,15 @@ else
   fake_graph 9:o/r
   fake_issue_file 9 plain
   HEAD_REPO=O/R run_tick
-  expect_line head-repository-case-is-ignored "#9: edited"
+  expect_line head-repository-case-is-ignored "$EDITED_9"
 
   # Closed 60 s before the merge is within the slack, 61 s is not.
   fake_new
   fake_graph 9:o/r 10:o/r
-  CLOSED_AT=2026-11-28T11:59:00Z fake_issue 9 closed $'### Acceptance criteria\n- [ ] a\n'
-  CLOSED_AT=2026-11-28T11:58:59Z fake_issue 10 closed $'### Acceptance criteria\n- [ ] a\n'
+  CLOSED_AT=2026-11-28T11:59:00Z fake_issue 9 closed "$AC_BODY"
+  CLOSED_AT=2026-11-28T11:58:59Z fake_issue 10 closed "$AC_BODY"
   run_tick
-  expect_line closed-60-seconds-before-is-edited "#9: edited"
+  expect_line closed-60-seconds-before-is-edited "$EDITED_9"
   expect_line closed-61-seconds-before-is-skipped "#10: skipped (closed before this merge)"
 
   # No closing issues at all.

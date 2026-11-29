@@ -34,55 +34,62 @@ input=""
 paginate=0
 fields=0
 shift # api
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --jq) jqexpr="$2"; shift 2 ;;
-    -X) method="$2"; shift 2 ;;
+while [[ $# -gt 0 ]]; do
+  flag="$1"
+  value="${2:-}"
+  case "$flag" in
+    --jq) jqexpr="$value"; shift 2 ;;
+    -X) method="$value"; shift 2 ;;
     -f | -F)
-      case "$1:$2" in
-        -f:query=*) query="${2#query=}" ;;
-        -f:owner=*) owner="${2#owner=}" ;;
-        -f:name=*) name="${2#name=}" ;;
-        -F:pr=*) pr="${2#pr=}" ;;
+      case "$flag:$value" in
+        -f:query=*) query="${value#query=}" ;;
+        -f:owner=*) owner="${value#owner=}" ;;
+        -f:name=*) name="${value#name=}" ;;
+        -F:pr=*) pr="${value#pr=}" ;;
+        *) ;; # any other field is only counted: the markdown call must send none
       esac
       fields=$((fields + 1))
       shift 2
       ;;
-    --input) input="$2"; shift 2 ;;
+    --input) input="$value"; shift 2 ;;
     --paginate) paginate=1; shift ;;
     --silent) shift ;;
-    *) [ -n "$target" ] || target="$1"; shift ;;
+    *) [[ -n "$target" ]] || target="$flag"; shift ;;
   esac
 done
 
-die() { echo "fake gh: $*" >&2; exit 1; }
+die() {
+  local message="$*"
+  echo "fake gh: $message" >&2
+  exit 1
+}
 
 case "$target" in
   graphql)
-    [ "$paginate" = 1 ] || die "graphql call without --paginate"
+    [[ "$paginate" == 1 ]] || die "graphql call without --paginate"
     [[ "$query" == *"\$endCursor"* ]] || die "graphql query lacks \$endCursor"
     [[ "$query" == *'pageInfo { hasNextPage endCursor }'* ]] || die "graphql query lacks pageInfo { hasNextPage endCursor }"
     [[ "$query" == *closingIssuesReferences* ]] || die "graphql query lacks closingIssuesReferences"
-    [ "$owner" = "${FAKE_REPO%%/*}" ] || die "graphql owner is '$owner', want ${FAKE_REPO%%/*}"
-    [ "$name" = "${FAKE_REPO#*/}" ] || die "graphql name is '$name', want ${FAKE_REPO#*/}"
-    [ "$pr" = "$FAKE_PR" ] || die "graphql -F pr is '$pr', want $FAKE_PR"
-    [ ! -e "$dir/fail-graphql" ] || die "graphql failed"
+    [[ "$owner" == "${FAKE_REPO%%/*}" ]] || die "graphql owner is '$owner', want ${FAKE_REPO%%/*}"
+    [[ "$name" == "${FAKE_REPO#*/}" ]] || die "graphql name is '$name', want ${FAKE_REPO#*/}"
+    [[ "$pr" == "$FAKE_PR" ]] || die "graphql -F pr is '$pr', want $FAKE_PR"
+    [[ ! -e "$dir/fail-graphql" ]] || die "graphql failed"
     for page in "$dir"/graphql.*.json; do
       jq -r "$jqexpr" "$page"
     done
     ;;
   markdown)
-    [ "$method" = POST ] || die "markdown call is not a POST"
-    [ "$input" = "-" ] || die "markdown call without --input - (the text must come through stdin)"
-    [ "$fields" = 0 ] || die "markdown call with -f/-F fields (they would go to the query string)"
+    [[ "$method" == POST ]] || die "markdown call is not a POST"
+    [[ "$input" == "-" ]] || die "markdown call without --input - (the text must come through stdin)"
+    [[ "$fields" == 0 ]] || die "markdown call with -f/-F fields (they would go to the query string)"
     cat > "$dir/render-request.json"
-    [ "$(jq -r '.mode // ""' "$dir/render-request.json")" = gfm ] || die "markdown call without mode=gfm"
-    [ "$(jq -r '.context // ""' "$dir/render-request.json")" = "$FAKE_REPO" ] || die "markdown call without context=$FAKE_REPO"
-    [ "$(jq -r '.text | type' "$dir/render-request.json")" = string ] || die "markdown call without a text"
+    [[ "$(jq -r '.mode // ""' "$dir/render-request.json")" == gfm ]] || die "markdown call without mode=gfm"
+    [[ "$(jq -r '.context // ""' "$dir/render-request.json")" == "$FAKE_REPO" ]] || die "markdown call without context=$FAKE_REPO"
+    [[ "$(jq -r '.text | type' "$dir/render-request.json")" == string ]] || die "markdown call without a text"
     echo x >> "$dir/renders"
     c=$(wc -l < "$dir/renders")
-    [ ! -e "$dir/fail-render.$((c + 0))" ] || die "HTTP 500 rendering (call $((c + 0)))"
-    [ ! -e "$dir/fail-render" ] || die "HTTP 500 rendering"
+    [[ ! -e "$dir/fail-render.$((c + 0))" ]] || die "HTTP 500 rendering (call $((c + 0)))"
+    [[ ! -e "$dir/fail-render" ]] || die "HTTP 500 rendering"
     jq -j .text "$dir/render-request.json" > "$dir/render-text"
     for body in "$FAKE_RENDERS"/*.md; do
       if cmp -s "$body" "$dir/render-text"; then
@@ -94,19 +101,19 @@ case "$target" in
     ;;
   "repos/$FAKE_REPO/issues/"*)
     n="${target##*/}"
-    if [ "$method" = PATCH ]; then
-      [ "$input" = "-" ] || die "PATCH without --input -"
+    if [[ "$method" == PATCH ]]; then
+      [[ "$input" == "-" ]] || die "PATCH without --input -"
       cat > "$dir/patch-$n.json"
-      [ ! -e "$dir/fail-$n" ] || die "HTTP 403: forbidden"
+      [[ ! -e "$dir/fail-$n" ]] || die "HTTP 403: forbidden"
     else
       prev=0
-      [ ! -e "$dir/count-$n" ] || prev=$(cat "$dir/count-$n")
+      [[ ! -e "$dir/count-$n" ]] || prev=$(cat "$dir/count-$n")
       c=$((prev + 1))
       echo "$c" > "$dir/count-$n"
-      [ ! -e "$dir/fail-get-$n" ] || die "HTTP 500 reading issue $n"
-      [ ! -e "$dir/fail-get-$n.$c" ] || die "HTTP 500 reading issue $n (read $c)"
+      [[ ! -e "$dir/fail-get-$n" ]] || die "HTTP 500 reading issue $n"
+      [[ ! -e "$dir/fail-get-$n.$c" ]] || die "HTTP 500 reading issue $n (read $c)"
       f="$dir/issue-$n.$c.json"
-      [ -e "$f" ] || f="$dir/issue-$n.json"
+      [[ -e "$f" ]] || f="$dir/issue-$n.json"
       cat "$f"
     fi
     ;;
