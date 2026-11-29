@@ -209,6 +209,18 @@ jobs:
           [ "$rc" = "0" ] && echo "OK (path list was $BYTES bytes)"
           exit "$rc"
 
+  # The edit is pure text and its check runs on HTML recorded from GitHub, so the
+  # cases (CRLF, fences, comments, setext headings...) live in a script that the
+  # workflow and a dev box both run, with no call to GitHub.
+  tick-criteria:
+    name: tick-criteria
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - shell: bash
+        run: bash tick-criteria/test.sh
+
   # D2 applied to ourselves: pyproject.toml restates the bump mapping for PSR,
   # commit-types.txt stays the source of truth, drift fails the build.
   bump-mapping-drift:
@@ -253,7 +265,7 @@ jobs:
   # pushes the vX.Y.Z tag and the GitHub release; the moving major tag is ours.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [branch-name, check-commit-message, check-commit-message-edge, bump-mapping-drift]
+    needs: [branch-name, check-commit-message, check-commit-message-edge, tick-criteria, bump-mapping-drift]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -1,0 +1,45 @@
+name: tick-criteria
+description: Tick the acceptance-criteria checkboxes of every issue a merged pull request closes.
+
+inputs:
+  github-token:
+    description: >-
+      Token that reads the pull request and edits its closing issues. Needs
+      issues: write and pull-requests: read.
+    required: true
+  heading:
+    description: >-
+      Heading text of the section whose boxes are ticked, matched
+      case-insensitively at any heading level. Plain text, written as in the
+      issue: a heading with Markdown or HTML markup is never ticked. No control
+      characters.
+    required: false
+    default: 'Acceptance criteria'
+
+outputs:
+  edited:
+    description: Comma-separated numbers of the issues this run edited; empty when none.
+    value: ${{ steps.tick.outputs.edited }}
+
+runs:
+  using: composite
+  steps:
+    # The logic lives in scripts, not inline here, so the edit and the check of
+    # it against GitHub's rendering (POST /markdown, no extra permission) can be
+    # tested without calling GitHub. Call it on pull_request `closed` and only
+    # when github.event.pull_request.merged == true; the script re-checks it.
+    - id: tick
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MERGED: ${{ github.event.pull_request.merged }}
+        MERGED_AT: ${{ github.event.pull_request.merged_at }}
+        # A fork's pull_request token is read-only whatever the workflow grants;
+        # empty (a deleted fork) or another repository means no ticking.
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        HEADING: ${{ inputs.heading }}
+        ACTION_PATH: ${{ github.action_path }}
+      # Invoked via `bash`, so the script's file mode does not matter.
+      run: bash "$ACTION_PATH/tick-criteria.sh"
