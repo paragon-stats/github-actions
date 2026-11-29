@@ -117,7 +117,11 @@ A consuming repo must provide (all enforced fail-closed by the action):
    GITHUB_TOKEN-created Release fires no other workflows. Reference
    implementation: `paragon-stats/.github/workflows/release.yml`.
 
-Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`).
+Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`). Both
+are the values python-semantic-release writes to `GITHUB_OUTPUT`: `released`
+is `true` when the run cut a tag, else `false`; `tag` is the new tag when it
+did, else the latest release tag the tool bumps from (a prerelease tag is
+passed over).
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
 

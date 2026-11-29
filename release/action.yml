@@ -36,7 +36,9 @@ outputs:
     description: '"true" when this run cut a new tag, else "false".'
     value: ${{ steps.release.outputs.released }}
   tag:
-    description: The latest vX.Y.Z tag after the run (new or pre-existing).
+    description: >-
+      The new tag when this run cut one, else the latest release tag the
+      release tool bumps from (a prerelease tag is passed over).
     value: ${{ steps.release.outputs.tag }}
 
 runs:
@@ -110,16 +112,6 @@ runs:
         set -euo pipefail
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        # The highest vX.Y.Z tag reachable from HEAD - the tag PSR bumps from;
-        # empty when there is none, a failure when git fails. Ordering relied
-        # on: version order, where a "-" suffix (vX.Y.Z-rc.N) sorts BEFORE its
-        # bare release (versionsort.suffix=-; "-rc" alone misorders alpha and
-        # beta), and "+" build metadata does too. sed reads to the end, where
-        # head would SIGPIPE git under pipefail on a long list.
-        latest_tag() {
-          git -c versionsort.suffix=- -c versionsort.suffix=+ tag --list --merged HEAD --sort=-v:refname 'v[0-9]*.[0-9]*.[0-9]*' | sed -n 1p
-        }
-        before="$(latest_tag)"
         pip install --quiet --only-binary :all: python-semantic-release==10.6.2
         case "$VCS_RELEASE" in
           true)  vcs_flag=--vcs-release ;;
@@ -129,9 +121,6 @@ runs:
             exit 1
             ;;
         esac
+        # semantic-release appends released, tag and its other outputs to
+        # GITHUB_OUTPUT itself when the remote is GitHub, so this step writes none.
         semantic-release version --no-changelog --no-commit --tag --push "$vcs_flag"
-        after="$(latest_tag)"
-        if [[ -n "$after" && "$after" != "$before" ]]; then released=true; else released=false; fi
-        echo "released=$released" >> "$GITHUB_OUTPUT"
-        echo "tag=$after" >> "$GITHUB_OUTPUT"
-        echo "released=$released tag=$after"
