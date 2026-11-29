@@ -38,7 +38,8 @@ outputs:
   tag:
     description: >-
       The new tag when this run cut one, else the latest release tag the
-      release tool bumps from (a prerelease tag is passed over).
+      release tool bumps from (a prerelease tag is passed over). Set before
+      any push or Release creation, so gate on the step's success as well.
     value: ${{ steps.release.outputs.tag }}
 
 runs:
@@ -124,3 +125,19 @@ runs:
         # semantic-release appends released, tag and its other outputs to
         # GITHUB_OUTPUT itself when the remote is GitHub, so this step writes none.
         semantic-release version --no-changelog --no-commit --tag --push "$vcs_flag"
+        # It writes none, and exits 0, when the remote is not GitHub or the
+        # branch is in no release group; consumers gating on released would then
+        # skip with no error, so an absent released= line fails here.
+        found=0
+        grep -q '^released=' "$GITHUB_OUTPUT" || found=$?
+        case "$found" in
+          0) ;;
+          1)
+            echo "::error::semantic-release wrote no outputs: the remote type is not GitHub, or this branch is in none of its release groups"
+            exit 1
+            ;;
+          *)
+            echo "::error::could not read the step output file (grep exit $found)"
+            exit 1
+            ;;
+        esac

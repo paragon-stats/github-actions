@@ -121,7 +121,11 @@ Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`). Both
 are the values python-semantic-release writes to `GITHUB_OUTPUT`: `released`
 is `true` when the run cut a tag, else `false`; `tag` is the new tag when it
 did, else the latest release tag the tool bumps from (a prerelease tag is
-passed over).
+passed over). The step fails if the tool wrote no outputs (the remote type is
+not GitHub, or the branch is outside its release groups). If the step fails
+after tagging (the push is refused, or creating the GitHub Release fails),
+`released` and `tag` may already be set, so gate on the step's success as well
+as on `released`.
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
 
