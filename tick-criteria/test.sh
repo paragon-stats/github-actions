@@ -333,8 +333,10 @@ else
   # TRIES and RETRY_DELAY are plain digits or the run is refused before any call:
   # `[[ -ge ]]` would evaluate a payload as arithmetic, and 08 would read as octal.
   # The last payload would create $work/arith-ran if it were evaluated.
-  for bad in 'x' '1.5' '-1' '+2' '08' ' 3' '1234567890' '1+1' "a[\$(touch $work/arith-ran)]"; do
+  for bad in 'x' '1.5' '-1' '+2' '08' ' 3' '1234567890' '1+1' "attempt[\$(touch $work/arith-ran)]"; do
     fake_new
+    fake_graph 11:o/r
+    fake_issue 11 open "$AC_BODY"  # stays open: without the validation the retry loop reaches [[ -ge $TRIES ]]
     TICK_TRIES="$bad" run_tick
     expect_exit "tries-[$bad]-exits-2" 2
     expect_line "tries-[$bad]-says-why" "::error::TRIES must be a whole number of at most nine digits, without a sign or a leading zero"
