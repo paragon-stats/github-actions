@@ -71,7 +71,14 @@ runs:
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
           # The keyid comes from the provided key itself, never from the
           # keyring - a reused runner may hold other keys.
-          keyid="$(printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --with-colons --import-options show-only --import 2>/dev/null | awk -F: '/^sec/ { print $5; exit }')"
+          # gpg's messages can quote key material or user ids, so its output is
+          # captured, parsed for the sec line and never printed: a failure
+          # reports a fixed message instead.
+          if ! key_listing="$(printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --with-colons --import-options show-only --import 2>&1)"; then
+            echo "::error::gpg could not read gpg-private-key"
+            exit 1
+          fi
+          keyid="$(printf '%s\n' "$key_listing" | awk -F: '/^sec:/ { print $5; exit }')"
           if [ -z "$keyid" ]; then
             echo "::error::could not read a secret key id from gpg-private-key"
             exit 1
@@ -98,8 +105,14 @@ runs:
         set -euo pipefail
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        before="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
-        pip install --quiet python-semantic-release==10.6.2
+        # The highest vX.Y.Z tag reachable from HEAD - the tag PSR bumps from;
+        # empty when there is none, a failure when git fails. sed reads to the
+        # end, where head would SIGPIPE git under pipefail on a long list.
+        latest_tag() {
+          git tag --list --merged HEAD --sort=-v:refname 'v[0-9]*.[0-9]*.[0-9]*' | sed -n 1p
+        }
+        before="$(latest_tag)"
+        pip install --quiet --only-binary :all: python-semantic-release==10.6.2
         case "$VCS_RELEASE" in
           true)  vcs_flag=--vcs-release ;;
           false) vcs_flag=--no-vcs-release ;;
@@ -109,7 +122,7 @@ runs:
             ;;
         esac
         semantic-release version --no-changelog --no-commit --tag --push "$vcs_flag"
-        after="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
+        after="$(latest_tag)"
         if [ -n "$after" ] && [ "$after" != "$before" ]; then released=true; else released=false; fi
         echo "released=$released" >> "$GITHUB_OUTPUT"
         echo "tag=$after" >> "$GITHUB_OUTPUT"
