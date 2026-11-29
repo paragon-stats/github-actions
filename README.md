@@ -145,15 +145,20 @@ provable by those checks, so the merge is the proof.
   closing, so an open issue is re-read up to three times, five seconds apart,
   before it is skipped.
 - **Section:** the heading named by `heading` (default `Acceptance criteria`),
-  matched case-insensitively at any heading level, up to the next heading or the
-  end of the body. Only the first section with that heading is considered, and
-  within it only lines that start, with no indentation, with `- [ ] ` or `* [ ] `
-  (or the box alone at the end of the line) are ticked. Other sections, such as
-  "TDD Requirements", are untouched, and so is every other byte of the body, line
-  endings and a byte-order mark included. An issue whose body does not change is
-  not edited, and one whose body changed between the read and the write is
-  skipped. An empty `heading` input is refused (exit 2), since it would match an
-  empty heading.
+  matched case-insensitively at any heading level. The `heading` is plain text,
+  compared with the heading as written in the body: one with Markdown or HTML
+  markup (`Done *when*`, `Q&A <b>`) renders differently from how it is written and
+  is always refused; `Q&A` works. The edit reads lines, not Markdown: the first
+  line that looks like an ATX heading (`#` to `######` at column 0 to 3) with that
+  text starts the section and the next such line ends it, even when Markdown
+  hides it (inside a fence) or shows another one (a setext heading, one in a
+  blockquote). Within it only lines that start, with no indentation, with `- [ ] `
+  or `* [ ] ` (or the box alone at the end of the line) are ticked. Other
+  sections, such as "TDD Requirements", are untouched, and so is every other byte
+  of the body, line endings and a byte-order mark included. An issue whose body
+  does not change is not edited, and one whose body changed between the read and
+  the write is skipped. An empty `heading` input, or one containing a control
+  character, is refused (exit 2).
 - **Proof by GitHub's renderer.** The edit is made without reading Markdown: a
   fence, an HTML block, a comment or a setext heading is not recognised, on
   purpose. Instead GitHub's own renderer (`POST /markdown`, `mode=gfm`) renders the
@@ -167,6 +172,17 @@ provable by those checks, so the merge is the proof.
   (`Title` over `---`). A box that is a task item but is indented, nested, in a
   blockquote or after a `+` bullet is simply not matched by the edit and stays
   unticked.
+- **What the proof does not guarantee:** that every ticked box is a real task item
+  under a heading with that text, and nothing more. Not that the whole section is
+  ticked. When Markdown hides the section's start or end from the line reader,
+  the edit can tick a later section instead (a setext `Acceptance criteria`
+  heading above an ATX one ticks the ATX one), or stop early (a `## Other` line
+  inside a fence ends the section there, leaving the boxes after it unticked).
+  Both pass the proof, so the ticking is incomplete and the log says `edited`
+  with no warning. A box left unticked is never a wrong tick.
+- **Runner:** a Linux runner, with bash 4, `perl`, `jq` and `gh` (all on
+  GitHub-hosted Ubuntu runners). `jq` must write LF line endings, so a Windows
+  runner is not supported.
 - **Cost:** two extra API calls per issue that has something to tick (the render
   of the old and of the new body), none otherwise.
 - **Forks:** on a `pull_request` from a fork the token is read-only, so when the

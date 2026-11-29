@@ -8,7 +8,7 @@
 #   fail-get-N          present: reading issue N fails; fail-get-N.C fails only
 #                       the C-th read
 #   fail-N              present: the PATCH of issue N fails
-#   fail-render         present: the markdown call fails
+#   fail-render         present: the markdown call fails; fail-render.C fails only the C-th
 # POST markdown serves the HTML that $FAKE_RENDERS (a directory) holds for the
 # posted text: <case>.<old|new>.md is a body, <case>.<old|new>.html what GitHub
 # rendered for it (recorded live by fixtures/record.sh). It must be sent as
@@ -60,6 +60,7 @@ die() { echo "fake gh: $*" >&2; exit 1; }
 case "$target" in
   graphql)
     [ "$paginate" = 1 ] || die "graphql call without --paginate"
+    # shellcheck disable=SC2016  # the literal GraphQL variable name
     [[ "$query" == *'$endCursor'* ]] || die 'graphql query lacks $endCursor'
     [[ "$query" == *'pageInfo { hasNextPage endCursor }'* ]] || die "graphql query lacks pageInfo { hasNextPage endCursor }"
     [[ "$query" == *closingIssuesReferences* ]] || die "graphql query lacks closingIssuesReferences"
@@ -80,6 +81,8 @@ case "$target" in
     [ "$(jq -r '.context // ""' "$dir/render-request.json")" = "$FAKE_REPO" ] || die "markdown call without context=$FAKE_REPO"
     [ "$(jq -r '.text | type' "$dir/render-request.json")" = string ] || die "markdown call without a text"
     echo x >> "$dir/renders"
+    c=$(wc -l < "$dir/renders")
+    [ ! -e "$dir/fail-render.$((c + 0))" ] || die "HTTP 500 rendering (call $((c + 0)))"
     [ ! -e "$dir/fail-render" ] || die "HTTP 500 rendering"
     jq -j .text "$dir/render-request.json" > "$dir/render-text"
     for body in "$FAKE_RENDERS"/*.md; do

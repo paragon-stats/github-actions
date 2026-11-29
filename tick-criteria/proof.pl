@@ -70,7 +70,8 @@ my $flipped = 0;
 for my $i (0 .. $#$old_box) {
     next if $old_box->[$i] == $new_box->[$i];
     refuse "a checkbox went from checked to unchecked" if $old_box->[$i];
-    refuse "a ticked box is under \"$new_under->[$i]\", not \"$heading\"" if $new_under->[$i] ne $heading;
+    # No text from the rendered documents goes into a reason: it is issue content.
+    refuse "a ticked box is under another heading than the section's" if $new_under->[$i] ne $heading;
     $flipped++;
 }
 refuse "$flipped boxes render as ticked, the edit changed $k lines" if $flipped != $k;

@@ -20,6 +20,13 @@ if [ -z "${HEADING//[[:space:]]/}" ]; then
   echo "edited=" >> "$GITHUB_OUTPUT"
   exit 2
 fi
+# The heading is printed in log lines: a control character could carry a newline
+# and start a workflow command on a line of its own.
+if [[ "$HEADING" == *[[:cntrl:]]* ]]; then
+  echo "::error::the heading input must not contain a control character"
+  echo "edited=" >> "$GITHUB_OUTPUT"
+  exit 2
+fi
 if [ "$MERGED" != "true" ]; then
   echo "pull request #$PR_NUMBER was not merged; nothing to tick"
   echo "edited=" >> "$GITHUB_OUTPUT"
@@ -116,10 +123,15 @@ tick_issue() {
   fi
   # The candidate edit knows no Markdown. GitHub's renderer decides whether it
   # ticked only task boxes of the section; if not, the issue is left alone.
-  render "$work/body.md" "$work/old.html" && render "$work/new.md" "$work/new.html" \
-    || { echo "::error::#$number: could not render the issue body"; return 1; }
+  if ! render "$work/body.md" "$work/old.html" || ! render "$work/new.md" "$work/new.html"; then
+    echo "::error::#$number: could not render the issue body"
+    return 1
+  fi
   if ! why="$(perl "$here/proof.pl" "$HEADING" "$changed" "$work/old.html" "$work/new.html" 2>&1)"; then
     echo "::warning::#$number: skipped (GitHub does not render the edit as only ticked boxes in the section)"
+    # The reason is made of fixed text; control characters are dropped anyway so
+    # nothing from an issue can start a workflow command on a log line.
+    why="$(printf '%s' "$why" | tr -d '[:cntrl:]')"
     echo "#$number: $why"
     return 0
   fi
@@ -136,6 +148,8 @@ tick_issue() {
   edited="${edited:+$edited,}$number"
 }
 
+# The $names below are GraphQL variables, not shell ones.
+# shellcheck disable=SC2016
 query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $pr) {

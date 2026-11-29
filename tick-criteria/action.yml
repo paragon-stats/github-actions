@@ -10,7 +10,9 @@ inputs:
   heading:
     description: >-
       Heading text of the section whose boxes are ticked, matched
-      case-insensitively at any heading level.
+      case-insensitively at any heading level. Plain text, written as in the
+      issue: a heading with Markdown or HTML markup is never ticked. No control
+      characters.
     required: false
     default: 'Acceptance criteria'
 

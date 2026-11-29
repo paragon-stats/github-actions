@@ -125,14 +125,39 @@ check blind-to-fences-comments-and-setext \
   "$AC"$'```\n- [ ] fenced\n```\n<!--\n- [ ] hidden\n-->\nTitle\n---\n- [ ] after\n' \
   "$AC"$'```\n- [x] fenced\n```\n<!--\n- [x] hidden\n-->\nTitle\n---\n- [x] after\n' 3
 
+# The section is found by lines, not by Markdown (pinned; see the README): a
+# setext heading is no start, a fenced "## Other" is an end.
+check setext-heading-first-then-atx-heading \
+  $'Acceptance criteria\n---\n- [ ] early\n\n## Acceptance criteria\n- [ ] real\n' \
+  $'Acceptance criteria\n---\n- [ ] early\n\n## Acceptance criteria\n- [x] real\n' 1
+
+check fenced-heading-ends-the-section-early \
+  $'## Acceptance criteria\n- [ ] one\n\n```\n## Other\n```\n- [ ] two\n' \
+  $'## Acceptance criteria\n- [x] one\n\n```\n## Other\n```\n- [ ] two\n' 1
+
+check ampersand-heading \
+  $'## Q&A\n- [ ] one\n' \
+  $'## Q&A\n- [x] one\n' 1 'Q&A'
+
 # --- the proof, against HTML recorded from GitHub ------------------------
 
-# proof CASE K WANT: proof.pl on the recorded old and new renders of CASE.
+# proof CASE K WANT [HEADING]: proof.pl on the recorded old and new renders of CASE.
 proof() {
-  local c="$1" k="$2" want="$3" got=0
-  perl "$here/proof.pl" "Acceptance criteria" "$k" "$fixtures/$c.old.html" "$fixtures/$c.new.html" 2> "$work/why" || got=$?
+  local c="$1" k="$2" want="$3" heading="${4-Acceptance criteria}" got=0
+  perl "$here/proof.pl" "$heading" "$k" "$fixtures/$c.old.html" "$fixtures/$c.new.html" 2> "$work/why" || got=$?
   if [ "$got" = "$want" ]; then pass "proof-$c"; else fail "proof-$c: exit $got, want $want: $(cat "$work/why")"; fi
 }
+
+# proof_html NAME HEADING K WANT OLD NEW: proof.pl on hand-made HTML.
+proof_html() {
+  local name="$1" heading="$2" k="$3" want="$4" got=0
+  printf '%s' "$5" > "$work/h.old.html"
+  printf '%s' "$6" > "$work/h.new.html"
+  perl "$here/proof.pl" "$heading" "$k" "$work/h.old.html" "$work/h.new.html" 2> "$work/why" || got=$?
+  if [ "$got" = "$want" ]; then pass "proof-html-$name"; else fail "proof-html-$name: exit $got, want $want: $(cat "$work/why")"; fi
+}
+BOX_OFF='<input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task">'
+BOX_ON='<input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Completed task" checked="">'
 proof plain 2 0
 proof nested 1 0
 proof blockquote 1 0
@@ -146,6 +171,24 @@ proof indented-rule 2 1
 # The count of changed lines must equal the count of boxes that render as ticked.
 proof plain 1 1
 proof plain 3 1
+# The pinned cases: the proof accepts a partial or later ticking.
+proof setext-first 1 0
+proof fence-heading-in-section 1 0
+proof amp-heading 1 0 'Q&A'
+proof marked-heading 1 1 'Done *when*'
+# The reviewer's body: the proof refuses it, with a reason free of issue text.
+proof inject 2 1
+if [[ "$(cat "$work/why")" == *INJECTED* || "$(cat "$work/why")" == *secret* ]]; then fail "proof reason carries issue text: $(cat "$work/why")"; else pass proof-reason-has-no-issue-text; fi
+
+proof_html entity-heading 'Q&A' 1 0 "<h2>Q&amp;A</h2><ul><li>$BOX_OFF a</li></ul>" "<h2>Q&amp;A</h2><ul><li>$BOX_ON a</li></ul>"
+proof_html nested-tags-in-heading 'Acceptance criteria' 1 0 "<h2><em>Acceptance</em> <code>criteria</code></h2><ul><li>$BOX_OFF a</li></ul>" "<h2><em>Acceptance</em> <code>criteria</code></h2><ul><li>$BOX_ON a</li></ul>"
+proof_html attribute-order 'Acceptance criteria' 1 0 "<h2>Acceptance criteria</h2><li><input class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\"> a</li>" "<h2>Acceptance criteria</h2><li><input checked=\"\" class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\"> a</li>"
+proof_html uppercase-input-is-refused 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>${BOX_OFF^^} a</li>" "<h2>Acceptance criteria</h2><li>${BOX_ON^^} a</li>"
+proof_html other-heading 'Acceptance criteria' 1 1 "<h2>Other</h2><li>$BOX_OFF a</li>" "<h2>Other</h2><li>$BOX_ON a</li>"
+proof_html heading-between-box-and-section 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><h3>Sub</h3><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><h3>Sub</h3><li>$BOX_ON a</li>"
+proof_html unticked-box-is-refused 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>$BOX_ON a</li>" "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>"
+proof_html box-count-differs 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><li>$BOX_ON a</li><li>$BOX_OFF b</li>"
+proof_html changed-text 'Acceptance criteria' 1 1 "<h2>Acceptance criteria</h2><li>$BOX_OFF a</li>" "<h2>Acceptance criteria</h2><li>$BOX_ON b</li>"
 
 # --- the GitHub path, against a fake gh ---------------------------------
 
@@ -250,14 +293,14 @@ else
 
   # A deleted fork has no head repository: it counts as a fork.
   fake_new
-  HEAD_REPO= run_tick
+  HEAD_REPO='' run_tick
   expect_exit deleted-fork-exits-0 0
   expect_line deleted-fork-says-why "criteria were not ticked because the token cannot write"
   expect_output deleted-fork-writes-empty-output ""
 
   # An empty heading input is refused before any call, whatever else is true.
   fake_new
-  TICK_HEADING= run_tick
+  TICK_HEADING='' run_tick
   expect_exit empty-heading-exits-2 2
   expect_line empty-heading-says-why "::error::the heading input must not be empty"
   expect_output empty-heading-writes-empty-output ""
@@ -390,7 +433,7 @@ else
   fake_new
   fake_graph 87:o/r
   fake_issue 87 closed $'### Acceptance criteria\n- [ ] a\n'
-  MERGED_AT= run_tick
+  MERGED_AT='' run_tick
   expect_line missing-merge-time-line "#87: skipped (cannot compare the close time with the merge time)"
   expect_no_patch missing-merge-time-is-not-patched 87
 
@@ -479,6 +522,79 @@ else
   if fake_render_call "$good" -X POST markdown --input - -f mode=gfm; then fail "fake accepted fields next to --input"; else pass fake-rejects-fields-next-to-input; fi
   if fake_render_call "$good" markdown --input -; then fail "fake accepted a GET"; else pass fake-rejects-a-get; fi
   if fake_render_call '{"text":"never recorded","mode":"gfm","context":"o/r"}' -X POST markdown --input -; then fail "fake rendered an unrecorded text"; else pass fake-rejects-an-unrecorded-text; fi
+
+  # Issue text must never reach the log as a workflow command: the heading of
+  # fixtures/inject.old.md renders with real newlines and "::error::" lines.
+  fake_new
+  fake_graph 9:o/r
+  fake_issue_file 9 inject
+  run_tick
+  expect_exit injection-body-exits-0 0
+  expect_no_patch injection-body-is-not-patched 9
+  if [[ "$tick_out" == *INJECTED* || "$tick_out" == *add-mask* || "$tick_out" == *secret* ]]; then fail "issue text reached the log: $tick_out"; else pass injection-text-is-not-logged; fi
+  stray="$(printf '%s\n' "$tick_out" | while IFS= read -r l; do case "$l" in ::*) [ "$l" = "$warning" ] || echo "$l" ;; esac; done)"
+  if [ -z "$stray" ]; then pass no-log-line-starts-with-a-workflow-command-but-the-warning; else fail "stray workflow command: $stray"; fi
+  expect_line injection-body-warns "$warning"
+
+  # A heading input with a control character could start a workflow command.
+  fake_new
+  TICK_HEADING=$'Acceptance criteria\n::error::INJECTED' run_tick
+  expect_exit control-character-heading-exits-2 2
+  expect_line control-character-heading-says-why "::error::the heading input must not contain a control character"
+  if [[ "$tick_out" == *INJECTED* ]]; then fail "heading text reached the log"; else pass control-character-heading-is-not-logged; fi
+  expect_output control-character-heading-writes-empty-output ""
+
+  # The section is found by lines (README): a setext heading is no start, a fenced
+  # heading is an end; both are accepted, the second ticks only part.
+  for c in setext-first fence-heading-in-section; do
+    fake_new
+    fake_graph 9:o/r
+    fake_issue_file 9 "$c"
+    run_tick
+    expect_exit "case-$c-exits-0" 0
+    expect_patch_file "case-$c-patch-is-the-candidate" 9 "$fixtures/$c.new.md"
+  done
+
+  # The heading is plain text: "Q&A" ticks, a marked-up heading is refused.
+  fake_new
+  fake_graph 9:o/r
+  fake_issue_file 9 amp-heading
+  TICK_HEADING='Q&A' run_tick
+  expect_line ampersand-heading-is-edited "#9: edited"
+  expect_patch_file ampersand-heading-patch 9 "$fixtures/amp-heading.new.md"
+  fake_new
+  fake_graph 9:o/r
+  fake_issue_file 9 marked-heading
+  TICK_HEADING='Done *when*' run_tick
+  expect_exit marked-up-heading-exits-0 0
+  expect_line marked-up-heading-warns "$warning"
+  expect_no_patch marked-up-heading-is-not-patched 9
+
+  # Only the second render call fails.
+  fake_new
+  fake_graph 9:o/r
+  fake_issue_file 9 plain
+  : > "$fake/fail-render.2"
+  run_tick
+  expect_exit second-render-failure-exits-1 1
+  expect_line second-render-failure-is-named "::error::#9: could not render the issue body"
+  expect_no_patch second-render-failure-is-not-patched 9
+
+  # The head repository is compared without regard to case.
+  fake_new
+  fake_graph 9:o/r
+  fake_issue_file 9 plain
+  HEAD_REPO=O/R run_tick
+  expect_line head-repository-case-is-ignored "#9: edited"
+
+  # Closed 60 s before the merge is within the slack, 61 s is not.
+  fake_new
+  fake_graph 9:o/r 10:o/r
+  CLOSED_AT=2026-11-28T11:59:00Z fake_issue 9 closed $'### Acceptance criteria\n- [ ] a\n'
+  CLOSED_AT=2026-11-28T11:58:59Z fake_issue 10 closed $'### Acceptance criteria\n- [ ] a\n'
+  run_tick
+  expect_line closed-60-seconds-before-is-edited "#9: edited"
+  expect_line closed-61-seconds-before-is-skipped "#10: skipped (closed before this merge)"
 
   # No closing issues at all.
   fake_new
