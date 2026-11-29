@@ -26,9 +26,12 @@
 #     is ticked) at a fence-looking line that is indented or after a list marker
 #     (its end depends on list nesting and dedents), that is inside an HTML block
 #     or on a line that held a comment or block tag (the parity of fences would be
-#     unknowable), and at a line of only = signs, one or two hyphens or a lone
-#     hyphen that does not underline a plain text line. Before any section has
-#     started, giving up leaves the whole body alone and exits 5.
+#     unknowable), and at a line of only = signs, one or two hyphens, a lone
+#     hyphen or an indented --- that does not underline a plain text line (only a
+#     --- of three or more hyphens at column 0 is a thematic break). A box right
+#     above such a line is not ticked, since the line would underline its item.
+#     Before any section has started, giving up leaves the whole body alone and
+#     exits 5.
 #   - Any other HTML block (a line starting, after up to 3 spaces, with < and a
 #     letter or /) hides its lines up to the next blank line. A heading inside one,
 #     or glued after a comment or block opener, may end a section, never start one.
@@ -88,6 +91,16 @@ sub nocode {
 }
 
 my $underline = qr/^ {0,3}(?:=+|-+)[ \t]*$/;
+my $thematic_break = qr/^-{3,}[ \t]*$/;
+
+# True when the line after line $i is an underline-looking line that gives up. A box
+# is held back then: an indented --- under it underlines the list item itself.
+sub gives_up_next {
+    my $i = shift;
+    return 0 if $i >= $#lines;
+    (my $next = $lines[$i + 1]) =~ s/[\r\n]+\z//;
+    return $next =~ $underline && $next !~ $thematic_break ? 1 : 0;
+}
 my $list_start = qr/^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]|$)/;
 my $tags = qr/(?:pre|script|style|textarea)/i;
 my $tag_end = qr/(?=[\s>\/]|$)/;
@@ -171,7 +184,7 @@ for my $i (0 .. $#lines) {
         $kind = 'heading';
     }
     elsif ($text =~ $underline) {
-        give_up() unless $text =~ /^ {0,3}-{3,}[ \t]*$/;
+        give_up() unless $text =~ $thematic_break;
     }
     elsif ($text =~ /\S/ && $text !~ /^(?: {4}|\t)/ && $text !~ $list_start
         && $text !~ /^ {0,3}>/ && $text !~ $underline
@@ -180,7 +193,7 @@ for my $i (0 .. $#lines) {
         $kind = 'heading';
         $expect_underline = 1;
     }
-    elsif ($in_section && !$has_region && !$in_html) {
+    elsif ($in_section && !$has_region && !$in_html && !gives_up_next($i)) {
         $line =~ s/^([ ]{0,3}[-*][ \t]+)\[ \](?=[ \t\r\n]|\z)/$1\[x\]/;
     }
     $html_block = 1 if !$in_html && $region eq '' && $orig =~ /^ {0,3}<[A-Za-z\/]/;

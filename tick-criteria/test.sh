@@ -277,6 +277,28 @@ check lone-hyphen-and-two-hyphens-are-ambiguous \
   "$AC"$'- [ ] a\n\n--\n- [ ] b\n' \
   "$AC"$'- [x] a\n\n--\n- [ ] b\n'
 
+# An indented --- (or ===) right under a box is a setext underline inside the list
+# item: the item is a heading. The box before it is not ticked and the tool gives up.
+check indented-hyphens-under-a-dash-box \
+  $'## Acceptance criteria\n- [ ] b\n  ---\n- [ ] c\n' \
+  $'## Acceptance criteria\n- [ ] b\n  ---\n- [ ] c\n'
+
+check indented-hyphens-under-a-star-box \
+  $'## Acceptance criteria\n* [ ] c\n  ---\n' \
+  $'## Acceptance criteria\n* [ ] c\n  ---\n'
+
+check indented-hyphens-under-an-empty-box \
+  $'## Acceptance criteria\n- [ ]\n  ---\n' \
+  $'## Acceptance criteria\n- [ ]\n  ---\n'
+
+check indented-equals-under-a-box-keeps-earlier-ticks \
+  "$AC"$'- [ ] a\n- [ ] b\n  ===\n- [ ] c\n' \
+  "$AC"$'- [x] a\n- [ ] b\n  ===\n- [ ] c\n'
+
+check column-0-hyphens-between-boxes-keep-ticking \
+  "$AC"$'- [ ] a\n---\n- [ ] b\n' \
+  "$AC"$'- [x] a\n---\n- [x] b\n'
+
 # Ambiguity before any section: the whole body is left alone (exit 5).
 check ambiguous-fence-before-the-section \
   $'<!-- c --> ```\n## Acceptance criteria\n- [ ] a\n' \

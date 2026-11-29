@@ -166,8 +166,11 @@ provable by those checks, so the merge is the proof.
     depends on list nesting and dedents, so a fence inside a list item stops the
     ticking), from a fence-looking line inside an HTML block or on a line that
     held a comment or block tag (the pairing of fences would be unknowable), and
-    from a line of only `=` signs, one or two hyphens or a lone hyphen that does
-    not underline a plain text line. If that happens before the section has
+    from a line of only `=` signs, one or two hyphens, a lone hyphen or an
+    indented `---` that does not underline a plain text line (only a `---` of
+    three or more hyphens at column 0 is a thematic break). The box right above
+    such a line is not ticked either, since the line would underline its list
+    item. If that happens before the section has
     started, the whole body is left alone (`skipped (ambiguous Markdown before the
     section)`).
   - HTML comments and `<pre>`, `<script>`, `<style>` and `<textarea>` blocks hide
