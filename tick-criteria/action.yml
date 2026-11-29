@@ -32,8 +32,9 @@ runs:
         REPO: ${{ github.repository }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         MERGED: ${{ github.event.pull_request.merged }}
-        # A fork's pull_request token is read-only whatever the workflow grants.
-        IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        # A fork's pull_request token is read-only whatever the workflow grants;
+        # empty (a deleted fork) or another repository means no ticking.
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         HEADING: ${{ inputs.heading }}
         ACTION_PATH: ${{ github.action_path }}
       # Invoked via `bash`, so the script's file mode does not matter.

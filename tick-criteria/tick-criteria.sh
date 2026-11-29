@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
 # Ticks the acceptance-criteria boxes of every issue a merged pull request
 # closes. Inputs arrive as env: GH_TOKEN, REPO (owner/name), PR_NUMBER, MERGED,
-# IS_FORK, HEADING. Prints one line per issue and appends `edited` to
+# HEAD_REPO (the head repository's full name; empty when it is gone), HEADING. Prints one line per issue and appends `edited` to
 # $GITHUB_OUTPUT. One issue failing does not stop the others; the exit is then 1.
 set -euo pipefail
 
 : "${GITHUB_OUTPUT:=/dev/stdout}"
-IS_FORK="${IS_FORK:-false}"
+HEAD_REPO="${HEAD_REPO:-}"
 # GitHub closes the issue as part of the merge, but its docs promise no ordering
 # against the `closed` event, so an open issue is re-read a few times (bounded).
 TRIES="${TRIES:-3}"
 RETRY_DELAY="${RETRY_DELAY:-5}"
 
+if [ -z "${HEADING//[[:space:]]/}" ]; then
+  echo "::error::the heading input must not be empty"
+  echo "edited=" >> "$GITHUB_OUTPUT"
+  exit 2
+fi
 if [ "$MERGED" != "true" ]; then
   echo "pull request #$PR_NUMBER was not merged; nothing to tick"
   echo "edited=" >> "$GITHUB_OUTPUT"
   exit 0
 fi
-if [ "$IS_FORK" = "true" ]; then
-  echo "pull request #$PR_NUMBER comes from a fork: criteria were not ticked because the token cannot write"
+# A fork's pull_request token is read-only. A deleted fork has no head repository
+# (empty here), so anything but this repository counts as a fork.
+if [ "${HEAD_REPO,,}" != "${REPO,,}" ]; then
+  echo "pull request #$PR_NUMBER: its head repository '$HEAD_REPO' is not $REPO (a fork or a deleted repository): criteria were not ticked because the token cannot write"
   echo "edited=" >> "$GITHUB_OUTPUT"
   exit 0
 fi
@@ -34,7 +41,10 @@ edited=""
 tick_issue() {
   local number="$1" attempt=1 state rc=0
   while :; do
-    gh api "repos/$REPO/issues/$number" > "$work/issue.json" || return 1
+    if ! gh api "repos/$REPO/issues/$number" > "$work/issue.json"; then
+      echo "::error::#$number: could not read the issue"
+      return 1
+    fi
     state="$(jq -r .state "$work/issue.json")" || return 1
     [ "$state" = "closed" ] && break
     if [ "$attempt" -ge "$TRIES" ]; then
@@ -84,9 +94,13 @@ query='query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
     }
   }
 }'
-gh api graphql --paginate -f query="$query" -f owner="$owner" -f name="$name" -F pr="$PR_NUMBER" \
+if ! gh api graphql --paginate -f query="$query" -f owner="$owner" -f name="$name" -F pr="$PR_NUMBER" \
   --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "\(.number)\t\(.repository.nameWithOwner)"' \
-  > "$work/issues.tsv"
+  > "$work/issues.tsv"; then
+  echo "::error::could not read the issues pull request #$PR_NUMBER closes"
+  echo "edited=" >> "$GITHUB_OUTPUT"
+  exit 1
+fi
 
 if [ ! -s "$work/issues.tsv" ]; then
   echo "pull request #$PR_NUMBER closes no issues"

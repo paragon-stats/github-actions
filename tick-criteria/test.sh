@@ -15,7 +15,7 @@ pass() { echo "OK: $1"; }
 fail() { echo "::error::$1"; rc=1; }
 
 check() {
-  local name="$1" input="$2" expected="$3" heading="${4:-Acceptance criteria}" want_exit="${5:-0}" got=0
+  local name="$1" input="$2" expected="$3" heading="${4-Acceptance criteria}" want_exit="${5:-0}" got=0
   printf '%s' "$input" > "$work/in"
   printf '%s' "$expected" > "$work/want"
   HEADING="$heading" perl "$here/tick.pl" < "$work/in" > "$work/out" || got=$?
@@ -149,14 +149,69 @@ check empty-atx-heading-ends-the-section \
   "$AC"$'- [ ] a\n###\n- [ ] no\n' \
   "$AC"$'- [x] a\n###\n- [ ] no\n'
 
-# HTML comments hide their content.
-check multi-line-html-comment \
-  "$AC"$'<!--\n- [ ] example\n-->\n- [ ] real\n' \
-  "$AC"$'<!--\n- [ ] example\n-->\n- [x] real\n'
+# HTML comments hide their content. Decision: once a comment that began inside
+# the section ends, the section is over for this tool (a wrong tick is worse than
+# a missed one), so only boxes before the comment are ticked.
+check multi-line-html-comment-stops-the-section \
+  "$AC"$'- [ ] a\n<!--\n- [ ] example\n-->\n- [ ] after\n' \
+  "$AC"$'- [x] a\n<!--\n- [ ] example\n-->\n- [ ] after\n'
 
 check html-comment-opened-after-text \
-  "$AC"$'note <!-- start\n- [ ] x\nend -->\n- [ ] y\n' \
-  "$AC"$'note <!-- start\n- [ ] x\nend -->\n- [x] y\n'
+  "$AC"$'- [ ] a\nnote <!-- start\n- [ ] x\nend -->\n- [ ] y\n' \
+  "$AC"$'- [x] a\nnote <!-- start\n- [ ] x\nend -->\n- [ ] y\n'
+
+check comment-opener-inside-a-code-span-is-not-a-comment \
+  $'## Acceptance criteria\n- [ ] a\n`<!--`\n## Other\n- [ ] b\nx -->\n- [ ] c\n' \
+  $'## Acceptance criteria\n- [x] a\n`<!--`\n## Other\n- [ ] b\nx -->\n- [ ] c\n'
+
+check comment-closer-inside-a-code-span-does-not-close \
+  "$AC"$'- [ ] a\n<!--\n`-->`\n- [ ] x\n-->\n- [ ] y\n' \
+  "$AC"$'- [x] a\n<!--\n`-->`\n- [ ] x\n-->\n- [ ] y\n'
+
+check heading-inside-a-comment-is-not-a-heading \
+  $'<!--\n### Acceptance criteria\n-->\n- [ ] a\n' \
+  $'<!--\n### Acceptance criteria\n-->\n- [ ] a\n' 'Acceptance criteria' 3
+
+# HTML blocks hide their content until the matching close tag; unclosed, to the end.
+check pre-block \
+  "$AC"$'<pre>\n- [ ] x\n</pre>\n- [ ] y\n' \
+  "$AC"$'<pre>\n- [ ] x\n</pre>\n- [x] y\n'
+
+check script-and-style-blocks \
+  "$AC"$'<SCRIPT type="x">\n- [ ] x\n</script>\n<style>\n- [ ] z\n</style>\n- [ ] y\n' \
+  "$AC"$'<SCRIPT type="x">\n- [ ] x\n</script>\n<style>\n- [ ] z\n</style>\n- [x] y\n'
+
+check unclosed-html-block \
+  "$AC"$'- [ ] a\n<script>\n- [ ] x\n- [ ] y\n' \
+  "$AC"$'- [x] a\n<script>\n- [ ] x\n- [ ] y\n'
+
+check one-line-pre-and-pre-in-a-code-span-open-nothing \
+  "$AC"$'<pre>one</pre>\n`<pre>`\n- [ ] a\n' \
+  "$AC"$'<pre>one</pre>\n`<pre>`\n- [x] a\n'
+
+# A setext title is a paragraph of its own: after a blank line, a heading or the
+# start of the body. Anywhere else it never starts a section, but it still ends one.
+check setext-title-after-a-text-line-is-not-the-section \
+  $'foo\nAcceptance criteria\n===\n- [ ] a\n' \
+  $'foo\nAcceptance criteria\n===\n- [ ] a\n' 'Acceptance criteria' 3
+
+check setext-title-after-a-list-item-is-not-the-section \
+  $'- x\nAcceptance criteria\n---\n- [ ] a\n' \
+  $'- x\nAcceptance criteria\n---\n- [ ] a\n' 'Acceptance criteria' 3
+
+check setext-title-after-a-blank-line-is-the-section \
+  $'foo\n\nAcceptance criteria\n===\n- [ ] a\n' \
+  $'foo\n\nAcceptance criteria\n===\n- [x] a\n'
+
+check setext-title-in-the-middle-of-a-paragraph-still-ends-the-section \
+  "$AC"$'- [ ] a\nfoo\nOut of scope\n---\n- [ ] no\n' \
+  "$AC"$'- [x] a\nfoo\nOut of scope\n---\n- [ ] no\n'
+
+# An empty heading input would match an empty heading: refused (exit 4, no output).
+check empty-heading-input-is-refused \
+  $'###\n- [ ] a\n' '' '' 4
+check blank-heading-input-is-refused \
+  $'###\n- [ ] a\n' '' '  ' 4
 
 check line-with-a-comment-is-never-ticked \
   "$AC"$'- [ ] a <!-- note -->\n- [ ] b\n' \
@@ -170,9 +225,9 @@ check comment-marker-inside-a-fence-opens-nothing \
   "$AC"$'```\n<!--\n```\n- [ ] y\n' \
   "$AC"$'```\n<!--\n```\n- [x] y\n'
 
-# Decision: indented four or more columns (or by a tab) is code and is never
-# ticked; any fence-looking line opens a fence, at any indent, so a fence inside
-# a list item is recognised.
+# Decision: a box indented four or more columns (or by a tab) is code and is
+# never ticked; a fence indented less than that, or after a list marker, is
+# recognised, so a fence inside a list item works.
 check indented-code-is-not-ticked \
   "$AC"$'    - [ ] code\n\t- [ ] tab code\n- [ ] real\n' \
   "$AC"$'    - [ ] code\n\t- [ ] tab code\n- [x] real\n'
@@ -181,9 +236,25 @@ check fence-inside-a-list-item \
   "$AC"$'- item\n  ```\n  - [ ] in\n  ```\n- [ ] out\n' \
   "$AC"$'- item\n  ```\n  - [ ] in\n  ```\n- [x] out\n'
 
-check indented-fence-line-opens-a-fence-conservatively \
-  "$AC"$'    ```\n- [ ] a\n' \
-  "$AC"$'    ```\n- [ ] a\n'
+# Decision: a fence-looking line indented four or more columns with no list marker
+# is either indented code or a fence inside a list item whose content indent this
+# tool does not track. It is not taken as a fence (that inverts the state when a
+# later real fence "closes" it); instead nothing more is ticked in the body.
+check indented-fence-lookalike-stops-ticking \
+  "$AC"$'- [ ] a\n    ```\n- [ ] b\n' \
+  "$AC"$'- [x] a\n    ```\n- [ ] b\n'
+
+check indented-fence-lookalike-then-a-real-fence \
+  $'## Acceptance criteria\n    ```\n```\n- [ ] example\n```\n- [ ] x\n' \
+  $'## Acceptance criteria\n    ```\n```\n- [ ] example\n```\n- [ ] x\n'
+
+check tab-indented-fence-lookalike-stops-ticking \
+  "$AC"$'- [ ] a\n\t```\n- [ ] b\n' \
+  "$AC"$'- [x] a\n\t```\n- [ ] b\n'
+
+check fence-in-a-list-item-with-deep-content-indent-stops-ticking \
+  "$AC"$'- [ ] a\n- item\n\n    ```\n    - [ ] in\n    ```\n- [ ] y\n' \
+  "$AC"$'- [x] a\n- item\n\n    ```\n    - [ ] in\n    ```\n- [ ] y\n'
 
 # A byte-order mark is kept and does not hide the heading.
 check byte-order-mark \
@@ -208,11 +279,15 @@ fake_new() {
   : > "$fake/out"
 }
 
-# fake_graph "11:o/r" "13:x/y" ... : the closing issues the pull request has.
-fake_graph() {
+# fake_graph_page PAGE "11:o/r" "13:x/y" ... : one page of the closing issues the
+# pull request has; fake_graph is a single page.
+fake_graph_page() {
+  local page="$1"
+  shift
   jq -n '{data: {repository: {pullRequest: {closingIssuesReferences: {nodes:
-    [$ARGS.positional[] | split(":") | {number: (.[0] | tonumber), repository: {nameWithOwner: .[1]}}]}}}}}' --args "$@" > "$fake/graphql.json"
+    [$ARGS.positional[] | split(":") | {number: (.[0] | tonumber), repository: {nameWithOwner: .[1]}}]}}}}}' --args "$@" > "$fake/graphql.$page.json"
 }
+fake_graph() { fake_graph_page 1 "$@"; }
 
 # fake_issue NUMBER STATE BODY [SUFFIX]
 fake_issue() {
@@ -221,8 +296,8 @@ fake_issue() {
 
 run_tick() {
   tick_rc=0
-  tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" MERGED="${MERGED:-true}" IS_FORK="${IS_FORK:-false}" \
-    PR_NUMBER=7 REPO=o/r HEADING='Acceptance criteria' RETRY_DELAY=0 GITHUB_OUTPUT="$fake/out" \
+  tick_out="$(env PATH="$fake/bin:$PATH" FAKE_DIR="$fake" MERGED="${MERGED:-true}" HEAD_REPO="${HEAD_REPO-o/r}" \
+    PR_NUMBER=7 REPO=o/r HEADING="${TICK_HEADING-Acceptance criteria}" RETRY_DELAY=0 GITHUB_OUTPUT="$fake/out" \
     bash "$here/tick-criteria.sh" 2>&1)" || tick_rc=$?
 }
 
@@ -262,10 +337,71 @@ else
   expect_output not-merged-writes-empty-output ""
 
   fake_new
-  IS_FORK=true run_tick
+  HEAD_REPO=x/r run_tick
   expect_exit fork-exits-0 0
-  expect_line fork-says-why "comes from a fork: criteria were not ticked because the token cannot write"
+  expect_line fork-says-why "is not o/r (a fork or a deleted repository): criteria were not ticked because the token cannot write"
   expect_output fork-writes-empty-output ""
+
+  # A deleted fork has no head repository: it counts as a fork.
+  fake_new
+  HEAD_REPO= run_tick
+  expect_exit deleted-fork-exits-0 0
+  expect_line deleted-fork-says-why "criteria were not ticked because the token cannot write"
+  expect_output deleted-fork-writes-empty-output ""
+
+  # An empty heading input is refused before any call, whatever else is true.
+  fake_new
+  TICK_HEADING= run_tick
+  expect_exit empty-heading-exits-2 2
+  expect_line empty-heading-says-why "::error::the heading input must not be empty"
+  expect_output empty-heading-writes-empty-output ""
+
+  # The GraphQL call fails, or the pull request is null: error, empty output, exit 1.
+  fake_new
+  : > "$fake/fail-graphql"
+  run_tick
+  expect_exit graphql-failure-exits-1 1
+  expect_line graphql-failure-is-reported "::error::could not read the issues pull request #7 closes"
+  expect_output graphql-failure-writes-empty-output ""
+
+  fake_new
+  printf '%s' '{"data":{"repository":{"pullRequest":null}}}' > "$fake/graphql.1.json"
+  run_tick
+  expect_exit null-pull-request-exits-1 1
+  expect_line null-pull-request-is-reported "::error::could not read the issues pull request #7 closes"
+  expect_output null-pull-request-writes-empty-output ""
+
+  # Two pages of closing issues: both are processed.
+  fake_new
+  fake_graph_page 1 51:o/r
+  fake_graph_page 2 52:o/r
+  fake_issue 51 closed $'### Acceptance criteria\n- [ ] a\n'
+  fake_issue 52 closed $'### Acceptance criteria\n- [ ] b\n'
+  run_tick
+  expect_exit two-pages-exit-0 0
+  expect_output two-pages-are-both-edited "51,52"
+
+  # A failing read of one issue is reported; the others proceed.
+  fake_new
+  fake_graph 61:o/r 62:o/r
+  fake_issue 61 closed $'### Acceptance criteria\n- [ ] a\n'
+  fake_issue 62 closed $'### Acceptance criteria\n- [ ] b\n'
+  : > "$fake/fail-get-61"
+  run_tick
+  expect_exit failed-read-exits-non-zero 1
+  expect_line failed-read-is-reported "::error::#61: could not read the issue"
+  expect_output failed-read-still-writes-edited "62"
+  expect_patch_body issue-after-a-failed-read-is-edited 62 $'### Acceptance criteria\n- [x] b\n'
+  expect_no_patch failed-read-is-not-patched 61
+
+  # A null body is an empty body: no section.
+  fake_new
+  fake_graph 71:o/r
+  jq -n '{state: "closed", body: null}' > "$fake/issue-71.json"
+  run_tick
+  expect_exit null-body-exits-0 0
+  expect_line null-body-line "#71: no \"Acceptance criteria\" section"
+  expect_no_patch null-body-is-not-patched 71
 
   # One run covering the edit path and every skip line.
   fake_new

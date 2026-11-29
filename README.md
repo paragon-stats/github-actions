@@ -147,19 +147,36 @@ provable by those checks, so the merge is the proof.
   endings and a byte-order mark included. An issue whose body does not change is
   not edited, and one whose body changed between the read and the write is
   skipped.
-- **When in doubt, no tick.** A box is never ticked inside a fenced code block
-  (`` ``` `` or `~~~`, matched by character and length, unclosed runs to the
-  end), inside an HTML comment, on a line that holds a comment, or when indented
-  four or more spaces or by a tab (indented code, so nested boxes that deep are
-  left alone). A fence is recognised at any indent, so one inside a list item
-  works; an indented line that only looks like a fence also hides what follows it.
-  A `---` right under a text line is a setext heading and ends the section; a
-  `---` after a blank line or a list item is a thematic break and does not.
-- **Forks:** on a `pull_request` from a fork the token is read-only, so the action
-  exits 0 with a line saying criteria were not ticked. Do not switch the caller to
-  `pull_request_target` to get around it.
-- **Failures:** one issue failing does not stop the others; `edited` is still
-  written and the step then fails.
+- **When in doubt, no tick.** The text is not parsed as full CommonMark; where a
+  line could be code or hidden, nothing is ticked.
+  - A box is never ticked inside a fenced code block (`` ``` `` or `~~~`, matched
+    by character and length; unclosed runs to the end), or when indented four or
+    more spaces or by a tab (indented code, so nested boxes that deep are left
+    alone). A fence indented at most three spaces, or after a list marker, is
+    recognised, so one inside a list item works. A fence-looking line indented
+    four or more columns with no list marker could be indented code or a fence
+    in a list item the tool does not track, so it is not taken as a fence and
+    nothing after it is ticked.
+  - HTML comments and `<pre>`, `<script>`, `<style>` and `<textarea>` blocks hide
+    their content, as does a line holding any part of one; markers inside an
+    inline code span are ignored. An unclosed block hides the rest of the body.
+    Once a comment that began inside the section ends, nothing more is ticked, so
+    a commented example at the top of the section also stops the ticking after it
+    (the cost of not trusting where the comment ended).
+  - A `---` or `===` right under a text line is a setext heading and ends the
+    section. A setext title can start the section only after a blank line, a
+    heading or the start of the body, and never when it is a list item. A `---`
+    after a blank line or a list item is a thematic break and does not end it.
+  - An empty `heading` input is refused (exit 2), since it would match an empty
+    heading.
+- **Forks:** on a `pull_request` from a fork the token is read-only, so when the
+  head repository is not this repository (a deleted fork counts, its head
+  repository is gone) the action exits 0 with a line saying criteria were not
+  ticked. Do not switch the caller to `pull_request_target` to get around it.
+- **Failures:** one issue failing (read or write) does not stop the others;
+  `edited` is still written and the step then fails. If the closing issues cannot
+  be read at all (the call fails or the pull request is gone), `edited` is empty,
+  an error line is printed and the step fails.
 - **Log:** one line per issue: `edited`, `already ticked`, `no "<heading>"
   section`, `skipped (other repository: ...)`, `skipped (still open)` or
   `skipped (body changed since it was read)`.
