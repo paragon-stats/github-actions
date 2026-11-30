@@ -96,6 +96,14 @@ for (const shellFile of shellFiles) {
   checkShellText(shellFile, readFileSync(shellFile, 'utf8'), false)
 }
 
+// A .shellcheckrc switches checks off for every script below it, the pinned
+// actionlint's ShellCheck included, which has no option to ignore one.
+for (const rcFile of globSync('**/.shellcheckrc', {
+  exclude: (entry) => entry === 'node_modules'
+})) {
+  problems.push(`${rcFile}: a .shellcheckrc is not allowed`)
+}
+
 if (blocks.length === 0) {
   problems.push('no run: block found in any composite action.yml')
 }
@@ -105,7 +113,7 @@ for (const problem of problems) {
 
 const shellcheck = spawnSync(
   'shellcheck',
-  ['--shell=bash', ...blocks, ...shellFiles],
+  ['--norc', '--shell=bash', ...blocks, ...shellFiles],
   { stdio: 'inherit' }
 )
 rmSync(directory, { recursive: true })

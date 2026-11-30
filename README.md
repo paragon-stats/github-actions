@@ -280,8 +280,9 @@ No published shell linter checks identifier length, so in the shell (the
 `run:` blocks of `release` and the workflows, and `check-commit-message.sh`)
 the rule is review-only. For `check-commit-message.sh` it stays review-only by
 design: the script must remain plain bash that consumers vendor unchanged.
-`npm run shellcheck` refuses any `# shellcheck` directive, which could switch a
-check off.
+`npm run shellcheck` refuses any `# shellcheck` directive and any `.shellcheckrc`
+in the tree, either of which could switch a check off (the pinned actionlint
+reads a `.shellcheckrc` too), and runs ShellCheck with `--norc`.
 
 ## Developing
 
