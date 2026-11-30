@@ -262,6 +262,22 @@ await test('release-policy, the cases of the inline python3 checks', async (suit
       ])
     }
   )
+
+  // Python's sorted() orders by code point: capitals before small letters,
+  // ASCII before é, and U+FFFD before an emoji, which UTF-16 order reverses.
+  await suite.test('names drifted entries in code-point order', () => {
+    const { status, lines, pyproject } = check(
+      types,
+      matching.replace(
+        'minor_tags = ["feat"]',
+        'minor_tags = ["feat", "zeta", "😀", "Beta", "\uFFFD", "éclair", "alpha", "Zulu"]'
+      )
+    )
+    assert.equal(status, 1)
+    assert.deepEqual(lines, [
+      `::error::${pyproject}: minor_tags drifted from commit-types.txt (extra [Beta, Zulu, alpha, zeta, éclair, \uFFFD, 😀]); copy the fact-set's list`
+    ])
+  })
 })
 
 interface TomlVersionCase {
@@ -309,6 +325,15 @@ await test('release-policy refuses what tomllib refuses', async (suite) => {
 
   await suite.test('accepts a byte-order mark on commit-types.txt', () => {
     assert.equal(check(`\uFEFF${orgTypes}`, ownPyproject).status, 0)
+  })
+
+  await suite.test('scans text smol-toml would refuse without failing', () => {
+    assert.equal(toml11Form('}'), undefined)
+    assert.equal(toml11Form(']]'), undefined)
+    assert.equal(
+      toml11Form('x = 1 # no line break after the comment'),
+      undefined
+    )
   })
 
   await suite.test('ends the scan at an unterminated string', () => {

@@ -12,6 +12,7 @@ import {
   messageOf,
   readText
 } from '../shared/log.ts'
+import { byCodePoint } from '../shared/order.ts'
 import { toml11Form } from './toml-version.ts'
 
 export interface PolicyInputs {
@@ -30,50 +31,12 @@ export function checkPolicy(inputs: PolicyInputs, log: Log): number {
     log.error('no pyproject-file given')
     return 2
   }
-
-  const typesText = readText(typesFile, log)
-  if (typesText === undefined) {
+  const facts = readFacts(typesFile, log)
+  if (facts === undefined) {
     return 2
   }
-  let facts: Map<string, Bump>
-  try {
-    facts = bumpTable(typesText)
-  } catch (error) {
-    log.error(
-      `${typesFile}: commit types unreadable: ${messageOf(error)}; fix the row in commit-types.txt`
-    )
-    return 2
-  }
-
-  const pyprojectText = readText(pyprojectFile, log)
-  if (pyprojectText === undefined) {
-    return 2
-  }
-  let document: unknown
-  try {
-    document = parse(pyprojectText)
-  } catch (error) {
-    log.error(`${pyprojectFile} is not valid TOML: ${messageOf(error)}`)
-    return 2
-  }
-  // python-semantic-release reads the file with a TOML 1.0 parser, and so do
-  // the inline checks this action replaces; smol-toml reads TOML 1.1.
-  const python10Refusal = pyprojectText.startsWith('\uFEFF')
-    ? 'a byte-order mark at the start'
-    : toml11Form(pyprojectText)
-  if (python10Refusal !== undefined) {
-    log.error(
-      `${pyprojectFile} uses ${python10Refusal}, which Python's TOML 1.0 parser (tomllib) refuses: write it as TOML 1.0`
-    )
-    return 2
-  }
-
-  const options = childTable(
-    childTable(childTable(document, 'tool'), 'semantic_release'),
-    'commit_parser_options'
-  )
+  const options = readParserOptions(pyprojectFile, log)
   if (options === undefined) {
-    log.error(`${pyprojectFile} has no ${optionsTable} table: ${declareLists}`)
     return 2
   }
 
@@ -113,6 +76,61 @@ export function checkPolicy(inputs: PolicyInputs, log: Log): number {
   return 0
 }
 
+// {type: bump} from commit-types.txt, or undefined after logging why not.
+function readFacts(typesFile: string, log: Log): Map<string, Bump> | undefined {
+  const typesText = readText(typesFile, log)
+  if (typesText === undefined) {
+    return undefined
+  }
+  try {
+    return bumpTable(typesText)
+  } catch (error) {
+    log.error(
+      `${typesFile}: commit types unreadable: ${messageOf(error)}; fix the row in commit-types.txt`
+    )
+    return undefined
+  }
+}
+
+// The commit parser options table of pyproject.toml, or undefined after
+// logging why it cannot be used.
+function readParserOptions(
+  pyprojectFile: string,
+  log: Log
+): Record<string, unknown> | undefined {
+  const pyprojectText = readText(pyprojectFile, log)
+  if (pyprojectText === undefined) {
+    return undefined
+  }
+  let document: unknown
+  try {
+    document = parse(pyprojectText)
+  } catch (error) {
+    log.error(`${pyprojectFile} is not valid TOML: ${messageOf(error)}`)
+    return undefined
+  }
+  // python-semantic-release reads the file with a TOML 1.0 parser, and so do
+  // the inline checks this action replaces; smol-toml reads TOML 1.1.
+  const python10Refusal = pyprojectText.startsWith('﻿')
+    ? 'a byte-order mark at the start'
+    : toml11Form(pyprojectText)
+  if (python10Refusal !== undefined) {
+    log.error(
+      `${pyprojectFile} uses ${python10Refusal}, which Python's TOML 1.0 parser (tomllib) refuses: write it as TOML 1.0`
+    )
+    return undefined
+  }
+
+  const options = childTable(
+    childTable(childTable(document, 'tool'), 'semantic_release'),
+    'commit_parser_options'
+  )
+  if (options === undefined) {
+    log.error(`${pyprojectFile} has no ${optionsTable} table: ${declareLists}`)
+  }
+  return options
+}
+
 // The table under key, or undefined when there is none or the value is not a
 // table.
 function childTable(
@@ -139,10 +157,14 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
+// Each name once, in code-point order.
+function sortedSet(names: string[]): string[] {
+  return [...new Set(names)].sort(byCodePoint)
+}
+
 // "missing [..]; extra [..]; repeated [..]", each part only when it has
 // entries, names sorted; empty when the lists hold the same names once each.
 function differences(want: string[], got: string[]): string {
-  const sortedSet = (names: string[]): string[] => [...new Set(names)].sort()
   const parts: [string, string[]][] = [
     ['missing', sortedSet(want.filter((name) => !got.includes(name)))],
     ['extra', sortedSet(got.filter((name) => !want.includes(name)))],

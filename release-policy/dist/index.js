@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
 
 /*!
  * Copyright (c) Squirrel Chat et al., All rights reserved.
@@ -1042,7 +1043,7 @@ function parse(toml, options = {}) {
 // under src/<directory>/ and a bundle under <action>/dist/ both sit two levels
 // below it.
 const commitTypesFile = new URL('../../commit-types.txt', import.meta.url);
-const bumps = ['minor', 'patch', 'none'];
+const bumps = new Set(['minor', 'patch', 'none']);
 // {type: bump}. '#' starts a comment anywhere on a line and blank lines are
 // skipped. A row that is not exactly '<type> <bump>', a bump other than minor,
 // patch or none, and a type listed twice are refused with the reason.
@@ -1070,7 +1071,7 @@ function bumpTable(text) {
     return table;
 }
 function isBump(word) {
-    return bumps.includes(word);
+    return bumps.has(word);
 }
 
 // A control character could end the log line and start a workflow command on
@@ -1107,25 +1108,31 @@ function readText(path, log) {
     }
 }
 
+// Code-point order, the order Python's sorted() gives: UTF-8 bytes compare in
+// the same order as the code points they encode, and no locale takes part, so
+// the result is the same on every runner. A plain sort() compares UTF-16 code
+// units, which puts an emoji before U+FFFD.
+function byCodePoint(left, right) {
+    return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
+}
+
 // The TOML 1.1 forms that a TOML 1.0 parser, such as Python's tomllib, refuses:
 // an inline table over several lines or with a trailing comma, the \e and \x
 // escapes, and a time without seconds. It scans a document smol-toml has
 // already parsed, so it reads only strings, comments and brackets and trusts
 // the rest to be well formed.
-// HH:MM with no :SS after it.
-const timeWithoutSeconds = /[0-9]{2}:[0-9]{2}(?!:)/y;
+// HH:MM with no :SS after it. \d is ASCII 0-9 with or without the u flag.
+const timeWithoutSeconds = /\d{2}:\d{2}(?!:)/y;
 // A time follows T, a space, '=' or a bracket, never a digit, a colon or the
 // sign of an offset such as -07:00.
-const beforeOffsetOrDigit = /[0-9:+-]/;
+const beforeOffsetOrDigit = /[\d:+-]/;
 function toml11Form(text) {
     const containers = [];
     let position = 0;
     while (position < text.length) {
         const character = text.charAt(position);
-        const innermost = containers.at(-1);
         if (character === '#') {
-            const lineEnd = text.indexOf('\n', position);
-            position = lineEnd === -1 ? text.length : lineEnd;
+            position = lineEnd(text, position);
             continue;
         }
         if (character === '"' || character === "'") {
@@ -1133,39 +1140,66 @@ function toml11Form(text) {
             if (scanned.form !== undefined) {
                 return scanned.form;
             }
+            markValue(containers);
             position = scanned.end;
-            if (innermost !== undefined) {
-                innermost.endsWithComma = false;
-            }
             continue;
         }
-        if (character === '{' || character === '[') {
-            containers.push({ bracket: character, endsWithComma: false });
-        }
-        else if (character === '}' || character === ']') {
-            if (containers.pop()?.endsWithComma === true && character === '}') {
-                return 'a trailing comma in an inline table';
-            }
-        }
-        else if (innermost?.bracket === '{' && character === '\n') {
-            return 'an inline table over several lines';
-        }
-        else if (character === ',') {
-            if (innermost !== undefined) {
-                innermost.endsWithComma = true;
-            }
-        }
-        else if (!/\s/.test(character) && innermost !== undefined) {
-            innermost.endsWithComma = false;
-        }
-        timeWithoutSeconds.lastIndex = position;
-        if (timeWithoutSeconds.test(text) &&
-            !beforeOffsetOrDigit.test(text.charAt(position - 1))) {
-            return 'a time without seconds';
+        const form = bracketForm(character, containers) ?? timeForm(text, position);
+        if (form !== undefined) {
+            return form;
         }
         position += 1;
     }
     return undefined;
+}
+// Where the comment starting at position ends: its line break, or the end.
+function lineEnd(text, position) {
+    const lineBreak = text.indexOf('\n', position);
+    return lineBreak === -1 ? text.length : lineBreak;
+}
+// A value inside a bracket: the innermost inline table no longer ends with a
+// comma.
+function markValue(containers) {
+    const innermost = containers.at(-1);
+    if (innermost !== undefined) {
+        innermost.endsWithComma = false;
+    }
+}
+// Tracks brackets and commas outside strings and comments, and names the
+// 1.1-only inline-table form the character completes.
+function bracketForm(character, containers) {
+    if (character === '{' || character === '[') {
+        containers.push({ bracket: character, endsWithComma: false });
+        return undefined;
+    }
+    if (character === '}' || character === ']') {
+        const closed = containers.pop();
+        return closed?.endsWithComma === true && character === '}'
+            ? 'a trailing comma in an inline table'
+            : undefined;
+    }
+    const innermost = containers.at(-1);
+    if (innermost === undefined) {
+        return undefined;
+    }
+    if (innermost.bracket === '{' && character === '\n') {
+        return 'an inline table over several lines';
+    }
+    if (character === ',') {
+        innermost.endsWithComma = true;
+    }
+    else if (!/\s/.test(character)) {
+        innermost.endsWithComma = false;
+    }
+    return undefined;
+}
+// 'a time without seconds' when one starts at position.
+function timeForm(text, position) {
+    timeWithoutSeconds.lastIndex = position;
+    return timeWithoutSeconds.test(text) &&
+        !beforeOffsetOrDigit.test(text.charAt(position - 1))
+        ? 'a time without seconds'
+        : undefined;
 }
 // Where the string starting at start ends, or the 1.1-only escape inside it.
 function scanString(text, start) {
@@ -1176,27 +1210,37 @@ function scanString(text, start) {
     let position = start + delimiter.length;
     while (position < text.length) {
         if (text.startsWith(delimiter, position)) {
-            let end = position + delimiter.length;
-            // A multi-line string may end in one or two quotes of its own.
-            while (delimiter.length === 3 &&
-                end < position + 5 &&
-                text.charAt(end) === quote) {
-                end += 1;
-            }
-            return { end };
+            return { end: stringEnd(text, position, delimiter) };
         }
         // Literal strings ('...') have no escapes.
         if (quote === '"' && text.charAt(position) === '\\') {
-            const escaped = text.charAt(position + 1);
-            if (escaped === 'e' || escaped === 'x') {
-                return { end: position, form: `the \\${escaped} escape` };
+            const form = escapeForm(text.charAt(position + 1));
+            if (form !== undefined) {
+                return { end: position, form };
             }
             position += 2;
-            continue;
         }
-        position += 1;
+        else {
+            position += 1;
+        }
     }
     return { end: text.length };
+}
+// The end of a string whose closing delimiter starts at position: a
+// multi-line string may end in one or two quotes of its own.
+function stringEnd(text, position, delimiter) {
+    let end = position + delimiter.length;
+    while (delimiter.length === 3 &&
+        end < position + 5 &&
+        text.charAt(end) === delimiter.charAt(0)) {
+        end += 1;
+    }
+    return end;
+}
+function escapeForm(escaped) {
+    return escaped === 'e' || escaped === 'x'
+        ? `the \\${escaped} escape`
+        : undefined;
 }
 
 const optionsTable = '[tool.semantic_release.commit_parser_options]';
@@ -1209,42 +1253,12 @@ function checkPolicy(inputs, log) {
         log.error('no pyproject-file given');
         return 2;
     }
-    const typesText = readText(typesFile, log);
-    if (typesText === undefined) {
+    const facts = readFacts(typesFile, log);
+    if (facts === undefined) {
         return 2;
     }
-    let facts;
-    try {
-        facts = bumpTable(typesText);
-    }
-    catch (error) {
-        log.error(`${typesFile}: commit types unreadable: ${messageOf(error)}; fix the row in commit-types.txt`);
-        return 2;
-    }
-    const pyprojectText = readText(pyprojectFile, log);
-    if (pyprojectText === undefined) {
-        return 2;
-    }
-    let document;
-    try {
-        document = parse(pyprojectText);
-    }
-    catch (error) {
-        log.error(`${pyprojectFile} is not valid TOML: ${messageOf(error)}`);
-        return 2;
-    }
-    // python-semantic-release reads the file with a TOML 1.0 parser, and so do
-    // the inline checks this action replaces; smol-toml reads TOML 1.1.
-    const python10Refusal = pyprojectText.startsWith('\uFEFF')
-        ? 'a byte-order mark at the start'
-        : toml11Form(pyprojectText);
-    if (python10Refusal !== undefined) {
-        log.error(`${pyprojectFile} uses ${python10Refusal}, which Python's TOML 1.0 parser (tomllib) refuses: write it as TOML 1.0`);
-        return 2;
-    }
-    const options = childTable(childTable(childTable(document, 'tool'), 'semantic_release'), 'commit_parser_options');
+    const options = readParserOptions(pyprojectFile, log);
     if (options === undefined) {
-        log.error(`${pyprojectFile} has no ${optionsTable} table: ${declareLists}`);
         return 2;
     }
     const typesWith = (bump) => [...facts].filter(([, value]) => value === bump).map(([type]) => type);
@@ -1276,6 +1290,50 @@ function checkPolicy(inputs, log) {
     log.info(`release policy in ${pyprojectFile} matches commit-types.txt (${String(facts.size)} types)`);
     return 0;
 }
+// {type: bump} from commit-types.txt, or undefined after logging why not.
+function readFacts(typesFile, log) {
+    const typesText = readText(typesFile, log);
+    if (typesText === undefined) {
+        return undefined;
+    }
+    try {
+        return bumpTable(typesText);
+    }
+    catch (error) {
+        log.error(`${typesFile}: commit types unreadable: ${messageOf(error)}; fix the row in commit-types.txt`);
+        return undefined;
+    }
+}
+// The commit parser options table of pyproject.toml, or undefined after
+// logging why it cannot be used.
+function readParserOptions(pyprojectFile, log) {
+    const pyprojectText = readText(pyprojectFile, log);
+    if (pyprojectText === undefined) {
+        return undefined;
+    }
+    let document;
+    try {
+        document = parse(pyprojectText);
+    }
+    catch (error) {
+        log.error(`${pyprojectFile} is not valid TOML: ${messageOf(error)}`);
+        return undefined;
+    }
+    // python-semantic-release reads the file with a TOML 1.0 parser, and so do
+    // the inline checks this action replaces; smol-toml reads TOML 1.1.
+    const python10Refusal = pyprojectText.startsWith('﻿')
+        ? 'a byte-order mark at the start'
+        : toml11Form(pyprojectText);
+    if (python10Refusal !== undefined) {
+        log.error(`${pyprojectFile} uses ${python10Refusal}, which Python's TOML 1.0 parser (tomllib) refuses: write it as TOML 1.0`);
+        return undefined;
+    }
+    const options = childTable(childTable(childTable(document, 'tool'), 'semantic_release'), 'commit_parser_options');
+    if (options === undefined) {
+        log.error(`${pyprojectFile} has no ${optionsTable} table: ${declareLists}`);
+    }
+    return options;
+}
 // The table under key, or undefined when there is none or the value is not a
 // table.
 function childTable(parent, key) {
@@ -1294,10 +1352,13 @@ function isTable(value) {
 function isStringArray(value) {
     return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
+// Each name once, in code-point order.
+function sortedSet(names) {
+    return [...new Set(names)].sort(byCodePoint);
+}
 // "missing [..]; extra [..]; repeated [..]", each part only when it has
 // entries, names sorted; empty when the lists hold the same names once each.
 function differences(want, got) {
-    const sortedSet = (names) => [...new Set(names)].sort();
     const parts = [
         ['missing', sortedSet(want.filter((name) => !got.includes(name)))],
         ['extra', sortedSet(got.filter((name) => !want.includes(name)))],

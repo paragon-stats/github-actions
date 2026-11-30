@@ -21,7 +21,7 @@ export function typeNames(text: string): string[] {
 
 export type Bump = 'minor' | 'patch' | 'none'
 
-const bumps: readonly string[] = ['minor', 'patch', 'none']
+const bumps: ReadonlySet<string> = new Set(['minor', 'patch', 'none'])
 
 // {type: bump}. '#' starts a comment anywhere on a line and blank lines are
 // skipped. A row that is not exactly '<type> <bump>', a bump other than minor,
@@ -53,5 +53,5 @@ export function bumpTable(text: string): Map<string, Bump> {
 }
 
 function isBump(word: string): word is Bump {
-  return bumps.includes(word)
+  return bumps.has(word)
 }
