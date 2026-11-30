@@ -29,6 +29,11 @@ repos pin `@<full-sha>  # vX.Y.Z`.
 | `@vX` | on minors + patches | new features, no breaking changes |
 | `@latest` | on every release | everything, including majors |
 
+v2.4.0 is a minor release that a `@v2` or `@latest` pin still receives, though
+it removes `tick-criteria` and changes `branch-name`'s pattern dialect; see
+[Changes in v2.4.0](#changes-in-v240). To keep `tick-criteria`, pin v2.3.2 or
+earlier by SHA.
+
 ```yaml
 - uses: paragon-stats/github-actions/branch-name@v2
   with:
@@ -202,9 +207,38 @@ ones. Order does not matter.
 - Vendoring from a Windows clone (`core.filemode=false`) records the script
   `100644`; run `git update-index --chmod=+x` on the vendored copy or invoke it
   via `bash`. The action path already invokes via `bash`.
-- Consumers that delete their native validators depend on this repo's test
-  matrix as their only coverage of commit validation. Removing matrix cases is
-  a breaking change.
+- Consumers that delete their native validators depend on this repo's tests as
+  their only coverage of commit and branch validation. A case may move between
+  the workflow matrix and the unit tests, as `branch-name`'s cases did in
+  v2.4.0, but dropping one without a replacement is a breaking change.
+
+## Changes in v2.4.0
+
+- **`tick-criteria` is removed.** Acceptance-criteria checkboxes are no longer
+  used in the org. A workflow that still needs the action pins v2.3.2 or an
+  earlier SHA, which keep working.
+- **`branch-name` is a `node24` action** instead of composite bash. Its inputs,
+  outputs and exit codes are unchanged, and it now runs on Windows runners as
+  well as Linux.
+- **`branch-name`'s `types` and `exempt-pattern` are JavaScript regular
+  expressions** with the `u` flag, not POSIX extended (`grep -E`) ones. Exit 2
+  now refuses a POSIX class such as `[[:alpha:]]`, a pattern holding a line
+  break or another control character (grep read a line break as "or"), and
+  what `u` refuses (`[]a]`, `[^]a]`, `x{,3}`, `\<`, a leading `*`). Newly valid
+  and different from grep: `\d`, `[\d]`, `\p{L}`, `(?:…)`, lookarounds and named
+  groups. The default patterns behave as before.
+- **`branch-name`'s message for a bad pattern changed** from `invalid extended
+  regex in types/exempt-pattern: <pattern> (<grep's reason>)` to `invalid regex
+  in types/exempt-pattern: <pattern> (<JavaScript's reason>)`.
+- **`branch-name` prints every control character as a space**, so a branch
+  name or pattern holding a line break can no longer start a workflow command.
+- **`branch-name` with nested repetition** such as `^(a+)+$` can now run until
+  the job times out on a long branch name; grep answered at once.
+- **New action `release-policy`** checks the bump mapping in `pyproject.toml`
+  against `commit-types.txt` and refuses a file Python's TOML 1.0 parser
+  cannot read. It replaces each repository's own copy of that check.
+- **`check-commit-message.sh`** has new variable names and the same behaviour
+  and messages; consumers that byte-compare a vendored copy re-vendor it.
 
 ## Design
 
