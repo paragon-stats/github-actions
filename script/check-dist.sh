@@ -4,7 +4,7 @@
 # on the checkout; the pre-commit hook runs it on the staged bundles.
 set -euo pipefail
 
-bundles='*/dist/'
+bundles='*/dist/*'
 npm run bundle
 
 untracked="$(git ls-files --others --exclude-standard -- "$bundles")"
