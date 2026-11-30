@@ -99,8 +99,15 @@ function patternRefusal(pattern) {
     if (posixClass !== null) {
         return `${posixClass[0]} is a POSIX class, which a JavaScript regex does not have: write a class such as [A-Za-z0-9]`;
     }
+    // grep split a pattern at a line break into alternatives; a JavaScript
+    // regex would match the break itself, so the pattern changes meaning.
+    if (/\p{Cc}/u.test(pattern)) {
+        return 'the pattern holds a control character such as a line break: write it on one line';
+    }
     try {
-        new RegExp(pattern);
+        // The u flag refuses what grep -E and a plain JavaScript regex read
+        // differently, such as [] at the start of a class or x{,3}.
+        new RegExp(pattern, 'u');
         return undefined;
     }
     catch (error) {
@@ -109,7 +116,7 @@ function patternRefusal(pattern) {
 }
 // grep reads its input line by line and matches when any line matches.
 function anyLineMatches(pattern, text) {
-    const expression = new RegExp(pattern);
+    const expression = new RegExp(pattern, 'u');
     const lines = text.split('\n');
     if (text.endsWith('\n')) {
         lines.pop();

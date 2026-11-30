@@ -1,0 +1,248 @@
+[
+  {
+    "branch": "feat/1-x",
+    "types": "*feat",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "feat/1-x",
+    "types": "fe[[:alpha:]]t",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "*dependabot",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "dependabot/**",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "^dep[[:alpha:]]+",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "-x",
+    "types": "feat",
+    "exempt": "-x",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "feat/1-x",
+    "types": "(?:feat)",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "(?:dependabot)/",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "^(?=dep)",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "(?<n>dep)",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "feat/1-x",
+    "types": "feat|fix\n",
+    "grep": 1,
+    "javascript": 2
+  },
+  {
+    "branch": "renovate/x",
+    "types": "feat",
+    "exempt": "^dependabot/\n^renovate/",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "^dependabot/\n",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "anything",
+    "types": "feat",
+    "exempt": "^dependabot/\n",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "\\<dependabot",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "xxx",
+    "types": "feat",
+    "exempt": "x{,3}",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "feat/1-x",
+    "types": "x{,3}feat",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "]",
+    "types": "feat",
+    "exempt": "[]a]",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "a",
+    "types": "feat",
+    "exempt": "[]a]",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "zzz",
+    "types": "feat",
+    "exempt": "^[^]a]+$",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "bot\\",
+    "types": "feat",
+    "exempt": "[\\d]",
+    "grep": 0,
+    "javascript": 1
+  },
+  {
+    "branch": "bot5",
+    "types": "feat",
+    "exempt": "[\\d]",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "bot5",
+    "types": "feat",
+    "exempt": "\\d",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "botd",
+    "types": "feat",
+    "exempt": "\\d",
+    "grep": 0,
+    "javascript": 1
+  },
+  {
+    "branch": "d/1-x",
+    "types": "\\d",
+    "grep": 0,
+    "javascript": 1
+  },
+  {
+    "branch": "5/1-x",
+    "types": "\\d",
+    "grep": 1,
+    "javascript": 0
+  },
+  {
+    "branch": "a\rb",
+    "types": "feat",
+    "exempt": "^a.b$",
+    "grep": 0,
+    "javascript": 1
+  },
+  {
+    "branch": "a b",
+    "types": "feat",
+    "exempt": "^a.b$",
+    "grep": 0,
+    "javascript": 1
+  },
+  {
+    "branch": "😀",
+    "types": "feat",
+    "exempt": "^.$",
+    "grep": 0,
+    "javascript": 0
+  },
+  {
+    "branch": "ci/1-x\n::error::injected",
+    "grep": 0,
+    "javascript": 0
+  },
+  {
+    "branch": "ci/1-x\r::warning::injected",
+    "grep": 1,
+    "javascript": 1
+  },
+  {
+    "branch": "::set-output name=a::b",
+    "grep": 1,
+    "javascript": 1
+  },
+  {
+    "branch": "ci/1-x%0A::error::injected",
+    "grep": 1,
+    "javascript": 1
+  },
+  {
+    "branch": "dependabot/x\n::error::injected",
+    "grep": 0,
+    "javascript": 0
+  },
+  {
+    "branch": "ci/1-x\n::add-mask::y",
+    "grep": 0,
+    "javascript": 0
+  },
+  {
+    "branch": "ci/1-x",
+    "types": "ci\n::error::injected",
+    "grep": 2,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "(\n::error::injected",
+    "grep": 2,
+    "javascript": 2
+  },
+  {
+    "branch": "dependabot/x",
+    "types": "feat",
+    "exempt": "(\r::error::injected",
+    "grep": 2,
+    "javascript": 2
+  }
+]

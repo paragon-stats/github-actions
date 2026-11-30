@@ -143,9 +143,18 @@ and passes one matched by `exempt-pattern` (`^dependabot/` by default).
 
 - **Inputs:** `branch` (required), `types` (empty reads
   [`commit-types.txt`](commit-types.txt)), `exempt-pattern`.
-- **Patterns** are JavaScript regular expressions. A pattern that does not
-  compile, and one that uses a POSIX class such as `[[:alpha:]]` (which a
-  JavaScript regex reads as a set of characters), is refused with exit 2.
+- **Patterns** are JavaScript regular expressions with the `u` flag, not POSIX
+  extended (`grep -E`) ones. Refused with exit 2: a pattern that does not
+  compile (`u` makes `[]a]`, `[^]a]`, `x{,3}`, `\<` and a leading `*` errors),
+  one that uses a POSIX class such as `[[:alpha:]]`, and one that holds a
+  control character such as a line break (grep read a line break as "or").
+  Valid now and different from grep: `\d`, `[\d]` and `\p{L}` are digit and
+  letter classes, `(?:…)`, lookarounds such as `(?=…)` and named groups
+  `(?<name>…)` work, and `.` matches one emoji but not a line separator.
+- **Slow patterns:** a pattern with nested repetition such as `^(a+)+$` can
+  take exponential time on a long branch name, where grep answered at once; the
+  job's `timeout-minutes` is the only bound, so keep `types` and
+  `exempt-pattern` free of nested repetition.
 - **Exit codes:** 0 valid or exempt, 1 not following the convention, 2 an empty
   `branch`, an unreadable or empty type list, or an unusable pattern.
 - **Runner:** a `node24` action, tested on Linux and Windows runners.

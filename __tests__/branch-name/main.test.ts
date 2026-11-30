@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
@@ -259,4 +260,89 @@ await test('branch-name run', async (suite) => {
       assert.equal(runEntry(entry, { branch: '' }).status, 2)
     })
   }
+
+  await suite.test(
+    'prints a carriage return in a pattern as a space',
+    (context) => {
+      const written: string[] = []
+      context.mock.method(process.stdout, 'write', (chunk: string) => {
+        written.push(chunk)
+        return true
+      })
+      process.env.INPUT_BRANCH = 'ci/1-x'
+      process.env['INPUT_EXEMPT-PATTERN'] = '(\r::error::injected'
+      try {
+        run()
+        assert.equal(process.exitCode, 2)
+      } finally {
+        process.exitCode = 0
+        delete process.env.INPUT_BRANCH
+        delete process.env['INPUT_EXEMPT-PATTERN']
+      }
+      assert.equal(written.length, 1)
+      assert.match(
+        written[0] ?? '',
+        /^::error::invalid regex in types\/exempt-pattern: \( ::error::injected \(/
+      )
+      assert.ok(!(written[0] ?? '').includes('\r'))
+    }
+  )
+})
+
+interface DialectCase {
+  branch: string
+  types?: string
+  exempt?: string
+  // The exit code of the composite action's grep -E, from the review's run.
+  grep: number
+  javascript: number
+}
+
+const dialectCases = JSON.parse(
+  readFileSync(new URL('dialect-cases.json', import.meta.url), 'utf8')
+) as DialectCase[]
+
+await test('branch-name where grep -E and JavaScript differ', async (suite) => {
+  for (const dialectCase of dialectCases) {
+    const { branch, types = '', exempt = '^dependabot/' } = dialectCase
+    await suite.test(
+      `${JSON.stringify([branch, types, exempt])}: grep ${String(dialectCase.grep)}, now ${String(dialectCase.javascript)}`,
+      () => {
+        assert.equal(
+          check(branch, { types, exemptPattern: exempt }).status,
+          dialectCase.javascript
+        )
+      }
+    )
+  }
+
+  // Every line the bundle prints starts with a fixed prefix of its own, so no
+  // input starts a workflow command.
+  const injections = dialectCases.filter((dialectCase) =>
+    [dialectCase.branch, dialectCase.types, dialectCase.exempt].some((text) =>
+      text?.includes('::')
+    )
+  )
+  await suite.test(
+    `the bundle starts no workflow command for ${String(injections.length)} injection inputs`,
+    () => {
+      for (const {
+        branch,
+        types = '',
+        exempt = '^dependabot/'
+      } of injections) {
+        const ran = runEntry('branch-name/dist/index.js', {
+          branch,
+          types,
+          'exempt-pattern': exempt
+        })
+        const commands = ran.stdout
+          .split('\n')
+          .filter((line) => line.startsWith('::'))
+        for (const command of commands) {
+          assert.match(command, /^::error::(Branch "|invalid regex in )/)
+        }
+      }
+    }
+  )
 })
