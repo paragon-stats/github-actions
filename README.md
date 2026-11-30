@@ -153,6 +153,8 @@ and passes one matched by `exempt-pattern` (`^dependabot/` by default).
   compile (`u` makes `[]a]`, `[^]a]`, `x{,3}`, `\<` and a leading `*` errors),
   one that uses a POSIX class such as `[[:alpha:]]`, and one that holds a
   control character such as a line break (grep read a line break as "or").
+  `u` also refuses an escape before a character that needs none, such as `\-`,
+  `\_` or `\ ` (exit 2): write the character itself.
   Valid now and different from grep: `\d`, `[\d]` and `\p{L}` are digit and
   letter classes, `(?:…)`, lookarounds such as `(?=…)` and named groups
   `(?<name>…)` work, and `.` matches one emoji but not a line separator.
@@ -224,7 +226,9 @@ ones. Order does not matter.
   expressions** with the `u` flag, not POSIX extended (`grep -E`) ones. Exit 2
   now refuses a POSIX class such as `[[:alpha:]]`, a pattern holding a line
   break or another control character (grep read a line break as "or"), and
-  what `u` refuses (`[]a]`, `[^]a]`, `x{,3}`, `\<`, a leading `*`). Newly valid
+  what `u` refuses (`[]a]`, `[^]a]`, `x{,3}`, `\<`, a leading `*`, and an
+  escape before a character that needs none, such as `\-`, `\_` or `\ `: write
+  the character itself). Newly valid
   and different from grep: `\d`, `[\d]`, `\p{L}`, `(?:…)`, lookarounds and named
   groups. The default patterns behave as before.
 - **`branch-name`'s message for a bad pattern changed** from `invalid extended

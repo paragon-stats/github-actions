@@ -244,5 +244,38 @@
     "exempt": "(\r::error::injected",
     "grep": 2,
     "javascript": 2
+  },
+  {
+    "branch": "ci/1-x",
+    "types": "c\\-i",
+    "grep": 1,
+    "javascript": 2
+  },
+  {
+    "branch": "a-b",
+    "types": "feat",
+    "exempt": "^a\\-b$",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "a_b",
+    "types": "feat",
+    "exempt": "^a\\_b$",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "a b",
+    "types": "feat",
+    "exempt": "^a\\ b$",
+    "grep": 0,
+    "javascript": 2
+  },
+  {
+    "branch": "feat/1-x",
+    "types": "fe\\at",
+    "grep": 0,
+    "javascript": 2
   }
 ]
