@@ -195,9 +195,13 @@ ones. Order does not matter.
   `\e` or `\x` escape, a time without seconds) is refused with exit 2. The file
   is parsed with [smol-toml](https://github.com/squirrelchat/smol-toml) 1.9.1,
   bundled into `release-policy/dist/index.js`, which reads TOML 1.1; its last
-  TOML 1.0 line (1.5.x) carries three denial-of-service advisories fixed only
-  in 1.6.1 and later, so the 1.1 forms are found by a scan of strings,
-  comments and brackets instead.
+  TOML 1.0 line (1.5.x) carries three denial-of-service advisories, and 1.9.0
+  is the first version clear of all three, so the 1.1 forms are found by a
+  scan of strings, comments and brackets instead. The action refuses those
+  forms and a byte-order mark, not everything `tomllib` refuses: an impossible
+  date such as `1979-02-30` passes here, and an integer past 64 bits such as
+  `9223372036854775808` is refused here while `tomllib` reads it. Neither
+  belongs in a `pyproject.toml`.
 - **Runner:** a `node24` action, tested on Linux and Windows runners.
   `commit-types.txt` is read from the action's own commit, so pin
   `release-policy` at the same SHA as the vendored copy you byte-compare.
@@ -239,8 +243,9 @@ ones. Order does not matter.
 - **`branch-name` with nested repetition** such as `^(a+)+$` can now run until
   the job times out on a long branch name; grep answered at once.
 - **New action `release-policy`** checks the bump mapping in `pyproject.toml`
-  against `commit-types.txt` and refuses a file Python's TOML 1.0 parser
-  cannot read. It replaces each repository's own copy of that check.
+  against `commit-types.txt`, and refuses the TOML 1.1 forms and a byte-order
+  mark, which python-semantic-release's TOML 1.0 parser cannot read. It
+  replaces each repository's own copy of that check.
 - **`check-commit-message.sh`** has new variable names and the same behaviour
   and messages; consumers that byte-compare a vendored copy re-vendor it.
 
