@@ -7,6 +7,7 @@
 //   node script/shellcheck-actions.ts [file.sh ...]
 import { spawnSync } from 'node:child_process'
 import {
+  existsSync,
   globSync,
   mkdtempSync,
   readFileSync,
@@ -14,8 +15,9 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { parse } from 'yaml'
+import { byCodePoint } from '../src/shared/order.ts'
 
 interface ActionStep {
   name?: string
@@ -48,7 +50,7 @@ function checkShellText(label: string, text: string, inRunBlock: boolean) {
 const directory = mkdtempSync(join(tmpdir(), 'shellcheck-actions-'))
 const blocks: string[] = []
 
-for (const actionFile of globSync('*/action.yml').sort()) {
+for (const actionFile of globSync('*/action.yml').sort(byCodePoint)) {
   const metadata = parse(readFileSync(actionFile, 'utf8')) as ActionMetadata
   if (metadata.runs?.using !== 'composite') {
     continue
@@ -76,7 +78,9 @@ for (const actionFile of globSync('*/action.yml').sort()) {
 
 // actionlint runs ShellCheck on the workflows' run: blocks; the two rules
 // above are checked here for them as well.
-for (const workflowFile of globSync('.github/workflows/*.yml').sort()) {
+for (const workflowFile of globSync('.github/workflows/*.yml').sort(
+  byCodePoint
+)) {
   const workflow = parse(readFileSync(workflowFile, 'utf8')) as WorkflowFile
   for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
     for (const [position, step] of (job.steps ?? []).entries()) {
@@ -111,13 +115,28 @@ for (const problem of problems) {
   console.log(`::error::${problem}`)
 }
 
-const shellcheck = spawnSync(
-  'shellcheck',
-  ['--norc', '--shell=bash', ...blocks, ...shellFiles],
-  { stdio: 'inherit' }
-)
-rmSync(directory, { recursive: true })
-if (shellcheck.error !== undefined) {
-  console.log(`::error::could not run shellcheck: ${shellcheck.error.message}`)
+// ShellCheck by the absolute path of the first absolute PATH directory that
+// holds it, so a relative entry such as . in PATH can never supply it.
+const shellcheckFile = (process.env.PATH ?? '')
+  .split(delimiter)
+  .filter((pathDirectory) => isAbsolute(pathDirectory))
+  .map((pathDirectory) =>
+    join(
+      pathDirectory,
+      process.platform === 'win32' ? 'shellcheck.exe' : 'shellcheck'
+    )
+  )
+  .find((candidate) => existsSync(candidate))
+let shellcheckStatus: number | null = null
+if (shellcheckFile === undefined) {
+  console.log('::error::shellcheck is not in any absolute PATH directory')
+} else {
+  console.log(`shellcheck: ${shellcheckFile}`)
+  shellcheckStatus = spawnSync(
+    shellcheckFile,
+    ['--norc', '--shell=bash', ...blocks, ...shellFiles],
+    { stdio: 'inherit' }
+  ).status
 }
-process.exitCode = problems.length > 0 || shellcheck.status !== 0 ? 1 : 0
+rmSync(directory, { recursive: true })
+process.exitCode = problems.length > 0 || shellcheckStatus !== 0 ? 1 : 0
