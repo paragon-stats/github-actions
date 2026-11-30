@@ -29,6 +29,7 @@
     "script",
     "rollup.config.mjs",
     "eslint.config.mjs",
-    "eslint-naming.mjs"
+    "eslint-naming.mjs",
+    "eslint-sonar.mjs"
   ]
 }

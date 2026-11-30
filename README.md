@@ -303,7 +303,7 @@ Windows.
 git config --local include.path ../.gitconfig   # once per clone: enables .githooks
 npm ci
 npm run format:check
-npm run lint
+npm run lint            # includes the rules of SonarCloud's quality gate (below)
 npm run typecheck
 npm test                # node:test, 100% line, branch and function coverage of src/
 npm run shellcheck      # the composite actions' run: blocks and the shell files
@@ -325,6 +325,18 @@ while a further unstaged source edit exists, so stash or finish that edit.
 The `typescript` job of the test workflow runs the same check, so a stale bundle cannot merge and no
 release tag points at one. A Dependabot update that changes a bundle needs
 `npm run bundle` committed on its branch.
+
+**SonarCloud before the push:** the pull request's SonarCloud gate allows no
+new finding. [`eslint-sonar.mjs`](eslint-sonar.mjs) runs the gate's "Sonar way"
+rules for TypeScript in `npm run lint`: `eslint-plugin-sonarjs`'s own rules and
+the ESLint, typescript-eslint and `eslint-plugin-unicorn` rules SonarJS takes
+from those plugins. Not covered locally: the profile's two `eslint-plugin-import`
+rules (S3863 duplicate imports, S6861 mutable exports), rules for JSX, React,
+Angular and Vue, and the small adjustments SonarJS makes to some rules it takes
+from other plugins; SonarCloud still checks those on the pull request. The
+`overrides` entry in `package.json` holds `eslint-plugin-sonarjs` 4.2.2 on
+`minimatch` 11.0.9, which fixes GHSA-g3hv-75wg-m249; drop it once the plugin is
+past 4.2.3.
 
 Sources live in `src/<action>/`, shared code in `src/shared/`, tests in
 `__tests__/<action>/`. `.npmrc` pins exact versions, runs no dependency's

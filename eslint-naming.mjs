@@ -53,7 +53,8 @@ const anyCase = (word) =>
 // A name once leading underscores are trimmed: letters, digits and underscores
 // only (no $), at least three letters, not one character repeated (xxx), and
 // not a filler word.
-const goodName = `(?!(?:${fillerNames.map(anyCase).join('|')})$)(?!(.)\\1*$)(?=(?:[^A-Za-z]*[A-Za-z]){3})[A-Za-z0-9_]+`
+const fillerPattern = fillerNames.map((word) => anyCase(word)).join('|')
+const goodName = String.raw`(?!(?:${fillerPattern})$)(?!(.)\1*$)(?=(?:[^A-Za-z]*[A-Za-z]){3})[A-Za-z0-9_]+`
 
 const namingRule = {
   leadingUnderscore: 'allow',
@@ -69,7 +70,7 @@ const namingRule = {
 const quotedNameRule = {
   ...namingRule,
   custom: {
-    regex: `^(?!(?:${fillerNames.map(anyCase).join('|')})$)(?=(?:[^A-Za-z]*[A-Za-z]){3}).+$`,
+    regex: `^(?!(?:${fillerPattern})$)(?=(?:[^A-Za-z]*[A-Za-z]){3}).+$`,
     match: true
   }
 }
