@@ -12,6 +12,7 @@ import {
   messageOf,
   readText
 } from '../shared/log.ts'
+import { toml11Form } from './toml-version.ts'
 
 export interface PolicyInputs {
   pyprojectFile: string
@@ -53,6 +54,17 @@ export function checkPolicy(inputs: PolicyInputs, log: Log): number {
     document = parse(pyprojectText)
   } catch (error) {
     log.error(`${pyprojectFile} is not valid TOML: ${messageOf(error)}`)
+    return 2
+  }
+  // python-semantic-release reads the file with a TOML 1.0 parser, and so do
+  // the inline checks this action replaces; smol-toml reads TOML 1.1.
+  const python10Refusal = pyprojectText.startsWith('\uFEFF')
+    ? 'a byte-order mark at the start'
+    : toml11Form(pyprojectText)
+  if (python10Refusal !== undefined) {
+    log.error(
+      `${pyprojectFile} uses ${python10Refusal}, which Python's TOML 1.0 parser (tomllib) refuses: write it as TOML 1.0`
+    )
     return 2
   }
 

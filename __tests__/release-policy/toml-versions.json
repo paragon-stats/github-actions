@@ -1,0 +1,116 @@
+[
+  {
+    "name": "an inline table over several lines with a trailing comma",
+    "pyproject": "[tool.semantic_release]\ncommit_parser_options = {\n  allowed_tags = [\"build\", \"chore\", \"ci\", \"docs\", \"feat\", \"fix\", \"perf\", \"refactor\", \"revert\", \"security\", \"style\", \"test\"],\n  minor_tags = [\"feat\"],\n  patch_tags = [\"fix\", \"perf\", \"security\", \"revert\"],\n}\n",
+    "form": "an inline table over several lines",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "the \\e escape",
+    "appended": "[tool.other]\nx = \"\\e\"\n",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "the \\x escape",
+    "appended": "[tool.other]\nx = \"\\x41\"\n",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "a time without seconds",
+    "appended": "[tool.other]\nx = 12:30\n",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "a byte-order mark at the start",
+    "bom": true,
+    "tomllib": "refuses"
+  },
+  {
+    "name": "a trailing comma in a one-line inline table",
+    "appended": "[tool.other]\nx = { a = 1, }\n",
+    "form": "a trailing comma in an inline table",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "a date-time without seconds",
+    "appended": "[tool.other]\nx = 1979-05-27 07:32Z\n",
+    "form": "a time without seconds",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "the \\e escape in a multi-line string",
+    "appended": "[tool.other]\nx = \"\"\"a\n\\e\"\"\"\n",
+    "form": "the \\e escape",
+    "tomllib": "refuses"
+  },
+  {
+    "name": "\\e in a literal string",
+    "appended": "[tool.other]\nx = '\\e'\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "an escaped backslash before e",
+    "appended": "[tool.other]\nx = \"\\\\e\"\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "a time with seconds",
+    "appended": "[tool.other]\nx = 12:30:00\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "a time inside a string",
+    "appended": "[tool.other]\nx = \"12:30\"\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "1.1 forms inside a comment",
+    "appended": "[tool.other]\n# { 12:30 \\e\nx = 1 # { a = 1, }\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "an array over several lines inside an inline table",
+    "appended": "[tool.other]\nx = { a = [\n  1,\n  2,\n] }\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "a date-time with an offset",
+    "appended": "[tool.other]\nx = 1979-05-27T07:32:00-07:00\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "a multi-line string ending in its own quotes",
+    "appended": "[tool.other]\nx = \"\"\"a\"\"\"\"\"\ny = '''b''''\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "a multi-line literal string holding a brace and a line break",
+    "appended": "[tool.other]\nx = '''{\n'''\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "a multi-line string inside an inline table",
+    "appended": "[tool.other]\nx = { s = \"\"\"a\nb\"\"\" }\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "1.1 forms inside a one-line basic string",
+    "appended": "[tool.other]\nx = \"{ a = 1, } 12:30 \\\\x41\"\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "1.1 forms inside a multi-line basic string",
+    "appended": "[tool.other]\nx = \"\"\"{\n  a = 1,\n} 12:30 \\\\e\"\"\"\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "1.1 forms inside a multi-line literal string",
+    "appended": "[tool.other]\nx = '''{\n  a = 1,\n} 12:30 \\x41 \\e'''\n",
+    "tomllib": "reads"
+  },
+  {
+    "name": "an inline table opened inside a comment line",
+    "appended": "[tool.other]\n# x = {\ny = 1\n",
+    "tomllib": "reads"
+  }
+]

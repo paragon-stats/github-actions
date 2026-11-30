@@ -173,8 +173,15 @@ ones. Order does not matter.
   valid TOML, a missing table or list, a list that is not an array of strings,
   or a `commit-types.txt` row that is not `<type> <bump>` with a bump of
   `minor`, `patch` or `none`, or that repeats a type.
-- **TOML:** read with [smol-toml](https://github.com/squirrelchat/smol-toml),
-  which follows TOML 1.1.0, bundled into `release-policy/dist/index.js`.
+- **TOML 1.0 only:** python-semantic-release and Python's `tomllib` read TOML
+  1.0, so a `pyproject-file` that starts with a byte-order mark or uses a TOML
+  1.1 form (an inline table over several lines or with a trailing comma, the
+  `\e` or `\x` escape, a time without seconds) is refused with exit 2. The file
+  is parsed with [smol-toml](https://github.com/squirrelchat/smol-toml) 1.9.1,
+  bundled into `release-policy/dist/index.js`, which reads TOML 1.1; its last
+  TOML 1.0 line (1.5.x) carries three denial-of-service advisories fixed only
+  in 1.6.1 and later, so the 1.1 forms are found by a scan of strings,
+  comments and brackets instead.
 - **Runner:** a `node24` action, tested on Linux and Windows runners.
   `commit-types.txt` is read from the action's own commit, so pin
   `release-policy` at the same SHA as the vendored copy you byte-compare.

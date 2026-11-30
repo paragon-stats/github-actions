@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { checkPolicy, run } from '../../src/release-policy/main.ts'
+import { toml11Form } from '../../src/release-policy/toml-version.ts'
 import { bumpTable } from '../../src/shared/commit-types.ts'
 import { messageOf } from '../../src/shared/log.ts'
 import {
@@ -260,6 +262,58 @@ await test('release-policy, the cases of the inline python3 checks', async (suit
       ])
     }
   )
+})
+
+interface TomlVersionCase {
+  name: string
+  pyproject?: string
+  appended?: string
+  bom?: boolean
+  // The form the action names, when it is not the case name.
+  form?: string
+  // What Python 3.12's tomllib did with the same text, recorded once.
+  tomllib: 'reads' | 'refuses'
+}
+
+const tomlVersionCases = JSON.parse(
+  readFileSync(new URL('toml-versions.json', import.meta.url), 'utf8')
+) as TomlVersionCase[]
+
+await test('release-policy refuses what tomllib refuses', async (suite) => {
+  const ownPyproject = readFileSync(
+    join(repositoryRoot, 'pyproject.toml'),
+    'utf8'
+  )
+  const orgTypes = readFileSync(
+    join(repositoryRoot, 'commit-types.txt'),
+    'utf8'
+  )
+  for (const testCase of tomlVersionCases) {
+    await suite.test(`${testCase.name}: tomllib ${testCase.tomllib} it`, () => {
+      const pyprojectText =
+        testCase.pyproject ??
+        (testCase.bom === true ? '\uFEFF' : '') +
+          ownPyproject +
+          (testCase.appended ?? '')
+      const { status, lines, pyproject } = check(orgTypes, pyprojectText)
+      if (testCase.tomllib === 'reads') {
+        assert.equal(status, 0, lines.join('\n'))
+      } else {
+        assert.equal(status, 2)
+        assert.deepEqual(lines, [
+          `::error::${pyproject} uses ${testCase.form ?? testCase.name}, which Python's TOML 1.0 parser (tomllib) refuses: write it as TOML 1.0`
+        ])
+      }
+    })
+  }
+
+  await suite.test('accepts a byte-order mark on commit-types.txt', () => {
+    assert.equal(check(`\uFEFF${orgTypes}`, ownPyproject).status, 0)
+  })
+
+  await suite.test('ends the scan at an unterminated string', () => {
+    assert.equal(toml11Form('x = "abc'), undefined)
+  })
 })
 
 await test('release-policy inputs', async (suite) => {
