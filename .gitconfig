@@ -13,3 +13,8 @@
     # Pushing a new branch sets its upstream in the same step, instead of
     # failing with an instruction to re-run using --set-upstream.
     autoSetupRemote = true
+
+[core]
+    # The tracked hooks in .githooks: pre-commit refuses a commit whose
+    # */dist/ bundles are not the build of the sources.
+    hooksPath = .githooks

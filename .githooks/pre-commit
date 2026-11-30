@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Refuses a commit whose staged bundles are not the build of the sources, so a
+# forgotten npm run bundle never reaches a push. Enabled by core.hooksPath in
+# the tracked .gitconfig.
+set -euo pipefail
+
+if [[ ! -d node_modules ]]; then
+  echo "pre-commit: node_modules is missing; run npm ci first" >&2
+  exit 1
+fi
+exec bash script/check-dist.sh
