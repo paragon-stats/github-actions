@@ -222,15 +222,32 @@ ones. Order does not matter.
 
 ### The naming rule
 
-Every identifier has at least three characters, not counting leading
-underscores, and is not a filler word such as `tmp`, `msg` or `val`. ESLint
-enforces it in the TypeScript with `@typescript-eslint/naming-convention`,
-`id-length` and `no-labels`; a bare `_` is allowed as a discard.
+In the TypeScript, ESLint ([`eslint-naming.mjs`](eslint-naming.mjs)) refuses a
+declared name that, once leading underscores are trimmed, has fewer than three
+letters, holds a `$`, is one character repeated (`xxx`), or is a filler word
+(`tmp`, `msg`, `val`, `foo`, `bar`, `baz`, `qux` and the rest of the list). A
+bare `_` is allowed as a discard, and a quoted key fixed by an outside interface
+(`'exempt-pattern'`) keeps its own characters but still needs three letters.
+`@typescript-eslint/naming-convention` checks variables, functions,
+parameters, classes, members, types, enums and imports; `id-length` adds catch
+parameters and member-assignment targets; `no-restricted-syntax` adds the
+names in type positions (call, construct, method and function-type parameters,
+index-signature parameters, mapped-type keys, `infer` names, tuple labels,
+namespaces) and export aliases; `no-labels` refuses labels. ESLint ignores
+every inline `eslint-disable` comment (`noInlineConfig`) and the lint fails on
+the warning it prints for one.
+
+What no rule checks, and review must: names inside strings, comments and
+regular expressions; names used but declared elsewhere; generic words such as
+`data`, `item`, `value` or `result`, and padding outside the list (`abc`,
+`tmpp`); whether a name tells a newcomer what it holds.
 
 No published shell linter checks identifier length, so in the shell (the
 `run:` blocks of `release` and the workflows, and `check-commit-message.sh`)
 the rule is review-only. For `check-commit-message.sh` it stays review-only by
 design: the script must remain plain bash that consumers vendor unchanged.
+`npm run shellcheck` refuses any `# shellcheck` directive, which could switch a
+check off.
 
 ## Developing
 

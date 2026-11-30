@@ -1,10 +1,18 @@
 // Runs ShellCheck on the run: blocks of every composite action.yml, which
-// actionlint does not check, and on the shell files named as arguments, and
-// refuses a ${{ }} expression inside any run: block.
+// actionlint does not check, and on the shell files named as arguments. It
+// refuses a ${{ }} expression inside any run: block, and a # shellcheck
+// directive in any run: block or named file, since a directive can switch a
+// check off.
 //
 //   node script/shellcheck-actions.ts [file.sh ...]
 import { spawnSync } from 'node:child_process'
-import { globSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  globSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { parse } from 'yaml'
@@ -19,9 +27,26 @@ interface ActionMetadata {
   runs?: { using?: string; steps?: ActionStep[] }
 }
 
+interface WorkflowFile {
+  jobs?: Record<string, { steps?: ActionStep[] }>
+}
+
+const directive = /^[ \t]*#[ \t]*shellcheck[ \t]/m
+const problems: string[] = []
+
+// The rules for shell text wherever it lives.
+function checkShellText(label: string, text: string, inRunBlock: boolean) {
+  // An expression in run: is pasted into the script before it runs.
+  if (inRunBlock && text.includes('${{')) {
+    problems.push(`${label}: pass \${{ }} values through env:, not inside run:`)
+  }
+  if (directive.test(text)) {
+    problems.push(`${label}: a # shellcheck directive is not allowed`)
+  }
+}
+
 const directory = mkdtempSync(join(tmpdir(), 'shellcheck-actions-'))
 const blocks: string[] = []
-const problems: string[] = []
 
 for (const actionFile of globSync('*/action.yml').sort()) {
   const metadata = parse(readFileSync(actionFile, 'utf8')) as ActionMetadata
@@ -38,12 +63,7 @@ for (const actionFile of globSync('*/action.yml').sort()) {
         `${label}: shell is ${step.shell ?? 'unset'}, expected bash`
       )
     }
-    // An expression in run: is pasted into the script before it runs.
-    if (step.run.includes('${{')) {
-      problems.push(
-        `${label}: pass \${{ }} values through env:, not inside run:`
-      )
-    }
+    checkShellText(label, step.run, true)
     const blockFile = join(
       directory,
       `${basename(dirname(actionFile))}-${String(position + 1)}.sh`
@@ -54,22 +74,26 @@ for (const actionFile of globSync('*/action.yml').sort()) {
   }
 }
 
-// actionlint runs ShellCheck on the workflows' run: blocks; the expression rule
-// is checked here for them as well.
-interface WorkflowFile {
-  jobs?: Record<string, { steps?: ActionStep[] }>
-}
+// actionlint runs ShellCheck on the workflows' run: blocks; the two rules
+// above are checked here for them as well.
 for (const workflowFile of globSync('.github/workflows/*.yml').sort()) {
   const workflow = parse(readFileSync(workflowFile, 'utf8')) as WorkflowFile
   for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
     for (const [position, step] of (job.steps ?? []).entries()) {
-      if (step.run?.includes('${{') === true) {
-        problems.push(
-          `${workflowFile} job ${jobName} step ${String(position + 1)}: pass \${{ }} values through env:, not inside run:`
+      if (step.run !== undefined) {
+        checkShellText(
+          `${workflowFile} job ${jobName} step ${String(position + 1)}`,
+          step.run,
+          true
         )
       }
     }
   }
+}
+
+const shellFiles = process.argv.slice(2)
+for (const shellFile of shellFiles) {
+  checkShellText(shellFile, readFileSync(shellFile, 'utf8'), false)
 }
 
 if (blocks.length === 0) {
@@ -81,9 +105,10 @@ for (const problem of problems) {
 
 const shellcheck = spawnSync(
   'shellcheck',
-  ['--shell=bash', ...blocks, ...process.argv.slice(2)],
+  ['--shell=bash', ...blocks, ...shellFiles],
   { stdio: 'inherit' }
 )
+rmSync(directory, { recursive: true })
 if (shellcheck.error !== undefined) {
   console.log(`::error::could not run shellcheck: ${shellcheck.error.message}`)
 }

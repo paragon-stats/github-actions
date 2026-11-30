@@ -28,6 +28,7 @@
     "__tests__",
     "script",
     "rollup.config.mjs",
-    "eslint.config.mjs"
+    "eslint.config.mjs",
+    "eslint-naming.mjs"
   ]
 }
