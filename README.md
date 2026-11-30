@@ -1,6 +1,6 @@
 # github-actions
 
-Reusable composite Actions shared across the `paragon-stats` org.
+Reusable Actions shared across the `paragon-stats` org.
 
 One implementation per concern, called from every repo that needs it, so the
 same rule cannot drift between repos written in different languages.
@@ -11,7 +11,7 @@ same rule cannot drift between repos written in different languages.
 | --- | --- |
 | [`check-commit-message`](check-commit-message/) | Validate a commit subject follows Conventional Commits, and that release-triggering types touch product code. |
 | [`branch-name`](branch-name/) | Validate a branch name follows `<type>/<issue#>-<short-kebab-summary>`. |
-| [`tick-criteria`](tick-criteria/) | When a pull request merges, tick the "Acceptance criteria" boxes of the issues it closes. |
+| [`release-policy`](release-policy/) | Check that the bump mapping in `pyproject.toml` agrees with `commit-types.txt`. |
 | [`release`](release/) | Cut a release with python-semantic-release, tag-only: bump from Conventional Commits, GPG-signed tag, GitHub Release. The org's release tool. |
 
 ## Usage
@@ -28,6 +28,11 @@ repos pin `@<full-sha>  # vX.Y.Z`.
 | `@vX.Y` | on patches | bug fixes only |
 | `@vX` | on minors + patches | new features, no breaking changes |
 | `@latest` | on every release | everything, including majors |
+
+v2.4.0 is a minor release that a `@v2` or `@latest` pin still receives, though
+it removes `tick-criteria` and changes `branch-name`'s pattern dialect; see
+[Changes in v2.4.0](#changes-in-v240). To keep `tick-criteria`, pin v2.3.2 or
+earlier by SHA.
 
 ```yaml
 - uses: paragon-stats/github-actions/branch-name@v2
@@ -61,10 +66,11 @@ revert      patch
 
 ...and `none` for `docs`, `chore`, `ci`, `refactor`, `test`, `style`, `build`.
 
-Both actions read it when their `types` input is empty, so the list lives in one
-tagged artifact instead of being restated per repo. Consumers declare their own
-release config natively and diff it against this file in CI, so drift fails the
-build rather than shipping.
+`check-commit-message` and `branch-name` read it when their `types` input is
+empty, so the list lives in one tagged artifact instead of being restated per
+repo. Consumers declare their own release config natively and check it against
+this file with `release-policy` in CI, so drift fails the build rather than
+shipping.
 
 Every type whose bump is not `none` must touch `product-path` -
 `check-commit-message` derives that guard from the bump column, so a
@@ -95,7 +101,8 @@ A consuming repo must provide (all enforced fail-closed by the action):
    them; scope your zizmor `artipacked` ignore to that workflow file).
 2. **A seed tag** — at least one `vX.Y.Z` tag (`v0.0.0` for a new repo).
 3. **Bump policy in `pyproject.toml`** — the action ships the mechanism; the
-   repo declares the policy, and should drift-check it against the fact-set:
+   repo declares the policy, and checks it against the fact-set with
+   [`release-policy`](#release-policy):
 
    ```toml
    [tool.semantic_release]
@@ -133,123 +140,71 @@ as on `released`.
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
 
-## Ticking acceptance criteria
+## Branch names
 
-The [`tick-criteria`](tick-criteria/) action ticks the "Acceptance criteria"
-boxes of every issue a pull request closes, once the pull request **merges**. A
-merge needs every required check green and the criteria are written to be
-provable by those checks, so the merge is the proof.
+The [`branch-name`](branch-name/) action fails a branch that does not follow
+`<type>/<issue#>-<short-kebab-summary>` (for example `ci/14-protected-trunk`),
+and passes one matched by `exempt-pattern` (`^dependabot/` by default).
 
-- **Trigger:** `pull_request` with type `closed`, and only when
-  `github.event.pull_request.merged == true`. The action checks the flag too and
-  exits 0 with a line when the pull request was not merged.
-- **Issues:** read from GitHub's `closingIssuesReferences` on the pull request,
-  never parsed from text, and every page of them is read. An issue in another
-  repository is skipped. Only an issue this merge closed is ticked: it must be
-  closed (one that a pull request merged into a non-default branch leaves open is
-  skipped, `skipped (still open)`), closed as completed (`skipped (closed as not
-  planned)`, `skipped (not closed as completed)`), and closed no earlier than 60
-  seconds before the pull request's `merged_at` (`skipped (closed before this
-  merge)`). The 60 seconds only cover clock skew and rounding, since GitHub closes
-  the issue as part of the merge. A missing or unreadable time on either side
-  skips the issue (`skipped (cannot compare the close time with the merge time)`).
-  GitHub documents no ordering between the merge's `closed` event and the issue
-  closing, so an open issue is re-read up to three times, five seconds apart,
-  before it is skipped.
-- **Section:** the heading named by `heading` (default `Acceptance criteria`),
-  matched case-insensitively at any heading level. The `heading` is plain text,
-  compared with the heading as written in the body: one with Markdown or HTML
-  markup (`Done *when*`, `Q&A <b>`) renders differently from how it is written and
-  is always refused; `Q&A` works. The edit reads lines, not Markdown: the first
-  line that looks like an ATX heading (`#` to `######` at column 0 to 3) with that
-  text starts the section and the next such line ends it, even when Markdown
-  hides it (inside a fence) or shows another one (a setext heading, one in a
-  blockquote). Within it only lines that start, with no indentation, with `- [ ] `
-  or `* [ ] ` (or the box alone at the end of the line) are ticked. Other
-  sections, such as "TDD Requirements", are untouched, and so is every other byte
-  of the body, line endings and a byte-order mark included. An issue whose body
-  does not change is not edited, and one whose body changed between the read and
-  the write is skipped. An empty `heading` input, or one containing a control
-  character, is refused (exit 2).
-- **Proof by GitHub's renderer.** The edit is made without reading Markdown: a
-  fence, an HTML block, a comment or a setext heading is not recognised, on
-  purpose. Instead GitHub's own renderer (`POST /markdown`, `mode=gfm`) renders the
-  body before and after the edit, and the edit is written only when the two
-  documents are identical except that exactly as many task checkboxes became
-  checked as lines were changed, every one of them under a heading whose text is
-  the `heading` input, with no checkbox lost or gained. A box that GitHub does not
-  show as a task item (in a code block, an HTML block or a comment) changes the
-  rendered text or nothing at all, so the edit is refused; so is a box that the
-  renderer places under another heading, such as one after a setext heading
-  (`Title` over `---`). A box that is a task item but is indented, nested, in a
-  blockquote or after a `+` bullet is simply not matched by the edit and stays
-  unticked.
-- **What the proof does not guarantee:** that every ticked box is a real task item
-  under a heading with that text, and nothing more. Not that the whole section is
-  ticked. When Markdown hides the section's start or end from the line reader,
-  the edit can tick a later section instead (a setext `Acceptance criteria`
-  heading above an ATX one ticks the ATX one), or stop early (a `## Other` line
-  inside a fence ends the section there, leaving the boxes after it unticked).
-  Both pass the proof, so the ticking is incomplete and the log says `edited`
-  with no warning. A box left unticked is never a wrong tick.
-- **Runner:** a Linux runner, with bash 4, `perl`, `jq` and `gh` (all on
-  GitHub-hosted Ubuntu runners). `jq` must write LF line endings, so a Windows
-  runner is not supported.
-- **Cost:** two extra API calls per issue that has something to tick (the render
-  of the old and of the new body), none otherwise.
-- **Forks:** on a `pull_request` from a fork the token is read-only, so when the
-  head repository is not this repository (a deleted fork counts, its head
-  repository is gone) the action exits 0 with a line saying criteria were not
-  ticked. Do not switch the caller to `pull_request_target` to get around it.
-- **Failures:** one issue failing (read or write) does not stop the others;
-  `edited` is still written and the step then fails. If the closing issues cannot
-  be read at all (the call fails or the pull request is gone), `edited` is empty,
-  an error line is printed and the step fails.
-- **Log:** one line per issue: `edited`, `already ticked`, `no "<heading>"
-  section`, `skipped (other repository: ...)`, one of the `skipped (...)` lines
-  above for an issue this merge did not close, or `skipped (body changed since it
-  was read)`; and `pull request #N closes no issues` when it has none. An issue
-  whose edit the renderer does not show as only ticked boxes of the section is
-  left alone with the annotation `::warning::#N: skipped (GitHub does not render
-  the edit as only ticked boxes in the section)` and a line giving the reason; it
-  is a skip, not a failure, so the step still passes. A render call that fails is
-  an error for that issue (`could not render the issue body`) and fails the step.
-- **Permissions:** the token needs `issues: write` and `pull-requests: read`.
-  The render call needs nothing more: `POST /markdown` takes no permission and
-  works even without a token. It counts against the token's rate limit.
-- **Output:** `edited`, the comma-separated numbers of the issues edited.
+- **Inputs:** `branch` (required), `types` (empty reads
+  [`commit-types.txt`](commit-types.txt)), `exempt-pattern`.
+- **Patterns** are JavaScript regular expressions with the `u` flag, not POSIX
+  extended (`grep -E`) ones. Refused with exit 2: a pattern that does not
+  compile (`u` makes `[]a]`, `[^]a]`, `x{,3}`, `\<` and a leading `*` errors),
+  one that uses a POSIX class such as `[[:alpha:]]`, and one that holds a
+  control character such as a line break (grep read a line break as "or").
+  `u` also refuses an escape before a character that needs none, such as `\-`,
+  `\_` or `\ ` (exit 2): write the character itself.
+  Valid now and different from grep: `\d`, `[\d]` and `\p{L}` are digit and
+  letter classes, `(?:…)`, lookarounds such as `(?=…)` and named groups
+  `(?<name>…)` work, and `.` matches one emoji but not a line separator.
+- **Slow patterns:** a pattern with nested repetition such as `^(a+)+$` can
+  take exponential time on a long branch name, where grep answered at once; the
+  job's `timeout-minutes` is the only bound, so keep `types` and
+  `exempt-pattern` free of nested repetition.
+- **Exit codes:** 0 valid or exempt, 1 not following the convention, 2 an empty
+  `branch`, an unreadable or empty type list, or an unusable pattern.
+- **Runner:** a `node24` action, tested on Linux and Windows runners.
+
+## Release policy
+
+The [`release-policy`](release-policy/) action fails when the bump mapping a
+repository declares for the [`release`](release/) action drifts from
+[`commit-types.txt`](commit-types.txt). It reads `allowed_tags`, `minor_tags`
+and `patch_tags` under `[tool.semantic_release.commit_parser_options]` in
+`pyproject-file` (default `pyproject.toml`, relative to the workspace) and
+compares each with the types of `commit-types.txt`, the minor ones and the patch
+ones. Order does not matter.
 
 ```yaml
-on:
-  pull_request:
-    types: [closed]
-
-permissions:
-  issues: write
-  pull-requests: read
-
-# Two runs for one pull request would race on the same issue bodies.
-concurrency:
-  group: criteria-${{ github.event.pull_request.number }}
-  cancel-in-progress: false
-
-jobs:
-  criteria:
-    if: github.event.pull_request.merged == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: paragon-stats/github-actions/tick-criteria@<sha>  # vX.Y.Z
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+- uses: actions/checkout@<sha>  # vX
+  with:
+    persist-credentials: false
+- uses: paragon-stats/github-actions/release-policy@<sha>  # vX.Y.Z
 ```
 
-The action does not trigger other workflows. The merged pull request's body
-still shows the unticked copy that `pr-summary` made; a caller that wants it
-refreshed adds a step after this one that runs
-`gh workflow run pr-summary.yml -f pr="$PR_NUMBER"` (needs `actions: write`;
-pass the number through `env:`), using the `workflow_dispatch` input that
-`pr-summary` already has.
+- **Exit 1, drift:** one `::error::` line per list that differs, naming the
+  missing, extra and repeated entries.
+- **Exit 2, unusable input:** a `pyproject-file` that cannot be read or is not
+  valid TOML, a missing table or list, a list that is not an array of strings,
+  or a `commit-types.txt` row that is not `<type> <bump>` with a bump of
+  `minor`, `patch` or `none`, or that repeats a type.
+- **TOML 1.0 only:** python-semantic-release and Python's `tomllib` read TOML
+  1.0, so a `pyproject-file` that starts with a byte-order mark or uses a TOML
+  1.1 form (an inline table over several lines or with a trailing comma, the
+  `\e` or `\x` escape, a time without seconds) is refused with exit 2. The file
+  is parsed with [smol-toml](https://github.com/squirrelchat/smol-toml) 1.9.1,
+  bundled into `release-policy/dist/index.js`, which reads TOML 1.1; its last
+  TOML 1.0 line (1.5.x) carries three denial-of-service advisories, and 1.9.0
+  is the first version clear of all three, so the 1.1 forms are found by a
+  scan of strings, comments and brackets instead. The action refuses those
+  forms and a byte-order mark, not everything `tomllib` refuses: an impossible
+  date such as `1979-02-30` passes here, and an integer past 64 bits such as
+  `9223372036854775808` is refused here while `tomllib` reads it. Neither
+  belongs in a `pyproject.toml`.
+- **Runner:** a `node24` action, tested on Linux and Windows runners.
+  `commit-types.txt` is read from the action's own commit, so pin
+  `release-policy` at the same SHA as the vendored copy you byte-compare.
 
 ## Consumer notes
 
@@ -258,17 +213,134 @@ pass the number through `env:`), using the `workflow_dispatch` input that
 - Vendoring from a Windows clone (`core.filemode=false`) records the script
   `100644`; run `git update-index --chmod=+x` on the vendored copy or invoke it
   via `bash`. The action path already invokes via `bash`.
-- Consumers that delete their native validators depend on this repo's test
-  matrix as their only coverage of commit validation. Removing matrix cases is
-  a breaking change.
+- Consumers that delete their native validators depend on this repo's tests as
+  their only coverage of commit and branch validation. A case may move between
+  the workflow matrix and the unit tests, as `branch-name`'s cases did in
+  v2.4.0, but dropping one without a replacement is a breaking change.
+
+## Changes in v2.4.0
+
+- **`tick-criteria` is removed.** Acceptance-criteria checkboxes are no longer
+  used in the org. A workflow that still needs the action pins v2.3.2 or an
+  earlier SHA, which keep working.
+- **`branch-name` is a `node24` action** instead of composite bash. Its inputs,
+  outputs and exit codes are unchanged, and it no longer needs bash.
+- **`branch-name`'s `types` and `exempt-pattern` are JavaScript regular
+  expressions** with the `u` flag, not POSIX extended (`grep -E`) ones. Exit 2
+  now refuses a POSIX class such as `[[:alpha:]]`, a pattern holding a line
+  break or another control character (grep read a line break as "or"), and
+  what `u` refuses (`[]a]`, `[^]a]`, `x{,3}`, `\<`, a leading `*`, and an
+  escape before a character that needs none, such as `\-`, `\_` or `\ `: write
+  the character itself). Newly valid
+  and different from grep: `\d`, `[\d]`, `\p{L}`, `(?:…)`, lookarounds and named
+  groups. The default patterns behave as before.
+- **`branch-name`'s message for a bad pattern changed** from `invalid extended
+  regex in types/exempt-pattern: <pattern> (<grep's reason>)` to `invalid regex
+  in types/exempt-pattern: <pattern> (<JavaScript's reason>)`.
+- **`branch-name` prints every control character as a space**, so a branch
+  name or pattern holding a line break can no longer start a workflow command.
+- **`branch-name` with nested repetition** such as `^(a+)+$` can now run until
+  the job times out on a long branch name; grep answered at once.
+- **New action `release-policy`** checks the bump mapping in `pyproject.toml`
+  against `commit-types.txt`, and refuses the TOML 1.1 forms and a byte-order
+  mark, which python-semantic-release's TOML 1.0 parser cannot read. It
+  replaces each repository's own copy of that check.
+- **`check-commit-message.sh`** has new variable names and the same behaviour
+  and messages as v2.3.2; consumers that byte-compare a vendored copy
+  re-vendor it, and one that vendored v2.2.1 also picks up the v2.3.x changes
+  to the script and its messages.
 
 ## Design
 
-Composite bash, not container actions: these need only `bash`, `grep`, `sed`,
-and for `tick-criteria` also `perl`, `jq` and `gh`, all present on every
-runner. An image would add supply-chain surface for
-nothing. Container actions are reserved for tools absent from the runner, and
-are built `FROM scratch` around a single static binary when they are needed.
+- `branch-name` and `release-policy` are TypeScript actions on `node24`, each
+  bundled into a committed `<action>/dist/index.js` with no dependency left to
+  install. They use no toolkit package: they read inputs from the runner's
+  `INPUT_<NAME>` variables and write plain log lines and `::error::` commands,
+  with every control character printed as a space so no text starts a workflow
+  command of its own.
+- `check-commit-message` stays a composite action over one bash script, because
+  consumers vendor that script byte for byte and run it from local commit hooks
+  that have no Node.js. `release` stays a composite action over
+  python-semantic-release.
+- No container actions: an image would add supply-chain surface for nothing.
+
+### The naming rule
+
+In the TypeScript, ESLint ([`eslint-naming.mjs`](eslint-naming.mjs)) refuses a
+declared name that, once leading underscores are trimmed, has fewer than three
+letters, holds a `$`, is one character repeated (`xxx`), or is a filler word
+(`tmp`, `msg`, `val`, `foo`, `bar`, `baz`, `qux` and the rest of the list). A
+bare `_` is allowed as a discard, and a quoted key fixed by an outside interface
+(`'exempt-pattern'`) keeps its own characters but still needs three letters.
+`@typescript-eslint/naming-convention` checks variables, functions,
+parameters, classes, members, types, enums and imports; `id-length` adds catch
+parameters and member-assignment targets; `no-restricted-syntax` adds the
+names in type positions (call, construct, method and function-type parameters,
+index-signature parameters, mapped-type keys, `infer` names, tuple labels,
+namespaces) and export aliases; `no-labels` refuses labels. ESLint ignores
+every inline `eslint-disable` comment (`noInlineConfig`) and the lint fails on
+the warning it prints for one.
+
+What no rule checks, and review must: names inside strings, comments and
+regular expressions; names used but declared elsewhere; generic words such as
+`data`, `item`, `value` or `result`, and padding outside the list (`abc`,
+`tmpp`); whether a name tells a newcomer what it holds.
+
+No published shell linter checks identifier length, so in the shell (the
+`run:` blocks of `release` and the workflows, and `check-commit-message.sh`)
+the rule is review-only. For `check-commit-message.sh` it stays review-only by
+design: the script must remain plain bash that consumers vendor unchanged.
+`npm run shellcheck` refuses any `# shellcheck` directive and any `.shellcheckrc`
+in the tree, either of which could switch a check off (the pinned actionlint
+reads a `.shellcheckrc` too), and runs ShellCheck with `--norc`.
+
+## Developing
+
+Node.js 24 (the version in [`.node-version`](.node-version)) and Git Bash on
+Windows.
+
+```text
+git config --local include.path ../.gitconfig   # once per clone: enables .githooks
+npm ci
+npm run format:check
+npm run lint            # includes the rules of SonarCloud's quality gate (below)
+npm run typecheck
+npm test                # node:test, 100% line, branch and function coverage of src/
+npm run shellcheck      # the composite actions' run: blocks and the shell files
+npm run bundle          # writes branch-name/dist/index.js and release-policy/dist/index.js
+npm run check-dist      # rebuilds and fails if any */dist/ differs from git
+```
+
+**The bundle rule:** a change under `src/`, to `package-lock.json` or to
+`rollup.config.mjs` is committed together with the rebuilt `*/dist/index.js`.
+The tracked pre-commit hook (`.githooks/pre-commit`, enabled by `core.hooksPath`
+in [`.gitconfig`](.gitconfig)) runs `check-dist` and refuses the commit when
+the staged bundles are not the build of the sources. It runs only when the
+commit stages something under `src/`, the package files, the bundler or
+TypeScript configuration, `.gitattributes` or a `*/dist/`, so a docs-only
+commit needs no Node.js. It builds from the working tree, not the index: a
+staged bundle whose matching source change is left unstaged passes the hook,
+and the `typescript` job then refuses it; a correct staged commit is refused
+while a further unstaged source edit exists, so stash or finish that edit.
+The `typescript` job of the test workflow runs the same check, so a stale bundle cannot merge and no
+release tag points at one. A Dependabot update that changes a bundle needs
+`npm run bundle` committed on its branch.
+
+**SonarCloud before the push:** the pull request's SonarCloud gate allows no
+new finding. [`eslint-sonar.mjs`](eslint-sonar.mjs) runs the gate's "Sonar way"
+rules for TypeScript in `npm run lint`: `eslint-plugin-sonarjs`'s own rules and
+the ESLint, typescript-eslint and `eslint-plugin-unicorn` rules SonarJS takes
+from those plugins. Not covered locally: the profile's two `eslint-plugin-import`
+rules (S3863 duplicate imports, S6861 mutable exports), rules for JSX, React,
+Angular and Vue, and the small adjustments SonarJS makes to some rules it takes
+from other plugins; SonarCloud still checks those on the pull request. The
+`overrides` entry in `package.json` holds `eslint-plugin-sonarjs` 4.2.2 on
+`minimatch` 11.0.9, which fixes GHSA-g3hv-75wg-m249; drop it once the plugin is
+past 4.2.3.
+
+Sources live in `src/<action>/`, shared code in `src/shared/`, tests in
+`__tests__/<action>/`. `.npmrc` pins exact versions, runs no dependency's
+install script and takes no version younger than seven days.
 
 ## License
 

@@ -1,3 +1,5 @@
 # Scratch/working files (never committed)
 tmp/
 .claude/
+node_modules/
+coverage/

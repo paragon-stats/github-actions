@@ -1,0 +1,44 @@
+{
+  "name": "github-actions",
+  "description": "The paragon-stats org's shared GitHub Actions: sources, tests and the bundles each action runs.",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "bundle": "rollup --config rollup.config.mjs",
+    "format:check": "prettier --check src __tests__ script eslint.config.mjs eslint-naming.mjs eslint-sonar.mjs rollup.config.mjs package.json tsconfig.json .prettierrc.yml",
+    "format:write": "prettier --write src __tests__ script eslint.config.mjs eslint-naming.mjs eslint-sonar.mjs rollup.config.mjs package.json tsconfig.json .prettierrc.yml",
+    "lint": "eslint --max-warnings=0 .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100",
+    "check-dist": "bash script/check-dist.sh",
+    "shellcheck": "node script/shellcheck-actions.ts check-commit-message/check-commit-message.sh script/check-dist.sh .githooks/pre-commit"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@rollup/plugin-node-resolve": "16.0.3",
+    "@rollup/plugin-typescript": "12.3.1",
+    "@types/node": "24.19.2",
+    "eslint": "10.15.0",
+    "eslint-plugin-sonarjs": "4.2.2",
+    "eslint-plugin-unicorn": "80.0.0",
+    "prettier": "3.10.1",
+    "rollup": "4.68.8",
+    "tslib": "2.9.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "eslint-plugin-sonarjs": {
+      "minimatch": "11.0.9"
+    }
+  }
+}

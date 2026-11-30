@@ -60,14 +60,14 @@ fi
 # Every pattern must compile, or the guards that use it fail CLOSED: grep exits
 # 2 on a bad regex, which inside an if-condition reads as "no match" and would
 # silently skip the very check the pattern exists for.
-for pat in "$TYPES" "$RELEASE_TYPES" "$EXEMPT_PATTERN"; do
-  rc=0
-  err="$(grep -qE -e "$pat" /dev/null 2>&1)" || rc=$?
+for pattern in "$TYPES" "$RELEASE_TYPES" "$EXEMPT_PATTERN"; do
+  grep_status=0
+  grep_message="$(grep -qE -e "$pattern" /dev/null 2>&1)" || grep_status=$?
   # Status 1 is "no match" on the empty input; anything above is grep failing.
-  if [[ "$rc" -gt 1 ]]; then
+  if [[ "$grep_status" -gt 1 ]]; then
     # A control character could end the log line and start a workflow command on
     # the next, so the echoed text has each replaced by a space.
-    echo "invalid extended regex in TYPES/RELEASE_TYPES/EXEMPT_PATTERN: ${pat//[[:cntrl:]]/ } (${err//[[:cntrl:]]/ })" >&2
+    echo "invalid extended regex in TYPES/RELEASE_TYPES/EXEMPT_PATTERN: ${pattern//[[:cntrl:]]/ } (${grep_message//[[:cntrl:]]/ })" >&2
     exit 2
   fi
 done
@@ -126,10 +126,10 @@ if printf '%s' "$type" | grep -qE "^($RELEASE_TYPES)\$" && [[ -n "${CHANGED_PATH
   # the unread remainder gives printf a SIGPIPE that pipefail turns into "no
   # match", rejecting a commit that did touch product code. Its matches are
   # captured instead; status 1 is "none", anything above is grep failing.
-  product_rc=0
-  product_files="$(printf '%s\n' "$normalised" | tr -s '[:space:]' '\n' | grep -E "^$PRODUCT_PATH")" || product_rc=$?
-  if [[ "$product_rc" -gt 1 ]]; then
-    echo "grep failed on PRODUCT_PATH (exit $product_rc)" >&2
+  product_status=0
+  product_files="$(printf '%s\n' "$normalised" | tr -s '[:space:]' '\n' | grep -E "^$PRODUCT_PATH")" || product_status=$?
+  if [[ "$product_status" -gt 1 ]]; then
+    echo "grep failed on PRODUCT_PATH (exit $product_status)" >&2
     exit 2
   fi
   if [[ -z "$product_files" ]]; then

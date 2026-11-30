@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Refuses a commit whose staged bundles are not the build of the sources, so a
+# forgotten npm run bundle never reaches a push. Enabled by core.hooksPath in
+# the tracked .gitconfig. It builds from the working tree, not the index: a
+# staged bundle whose matching source change is left unstaged passes here (the
+# test workflow's bundle check, which builds the committed tree, refuses it),
+# and a correct staged commit is refused while a further unstaged source edit
+# exists.
+set -euo pipefail
+
+# Only a staged change that can alter a bundle needs Node.js and a rebuild;
+# .gitattributes can change the bundles' committed line endings.
+if git diff --cached --quiet -- src package.json package-lock.json rollup.config.mjs tsconfig.json .gitattributes '*/dist/*'; then
+  exit 0
+fi
+if [[ ! -d node_modules ]]; then
+  echo "pre-commit: node_modules is missing; run npm ci first" >&2
+  exit 1
+fi
+exec bash script/check-dist.sh

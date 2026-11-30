@@ -1,0 +1,14 @@
+# See: https://prettier.io/docs/en/configuration
+# Prettier formats only the TypeScript, JavaScript and JSON listed in the
+# format scripts of package.json, so options for JSX, HTML and prose are left out.
+
+printWidth: 80
+tabWidth: 2
+useTabs: false
+semi: false
+singleQuote: true
+quoteProps: as-needed
+trailingComma: none
+bracketSpacing: true
+arrowParens: always
+endOfLine: lf
