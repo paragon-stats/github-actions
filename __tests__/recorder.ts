@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,9 +19,15 @@ export function recorder(): { lines: string[]; log: Log } {
   }
 }
 
+// One temporary directory for the test file's process, removed when it exits.
+const scratchRoot = mkdtempSync(join(tmpdir(), 'github-actions-'))
+process.on('exit', () => {
+  rmSync(scratchRoot, { recursive: true })
+})
+
 // Writes each named file into a new directory and returns the directory.
 export function scratchFiles(files: Record<string, string>): string {
-  const directory = mkdtempSync(join(tmpdir(), 'github-actions-'))
+  const directory = mkdtempSync(join(scratchRoot, 'case-'))
   for (const [name, text] of Object.entries(files)) {
     writeFileSync(join(directory, name), text)
   }
