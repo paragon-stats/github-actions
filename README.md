@@ -224,8 +224,7 @@ ones. Order does not matter.
   used in the org. A workflow that still needs the action pins v2.3.2 or an
   earlier SHA, which keep working.
 - **`branch-name` is a `node24` action** instead of composite bash. Its inputs,
-  outputs and exit codes are unchanged, and it now runs on Windows runners as
-  well as Linux.
+  outputs and exit codes are unchanged, and it no longer needs bash.
 - **`branch-name`'s `types` and `exempt-pattern` are JavaScript regular
   expressions** with the `u` flag, not POSIX extended (`grep -E`) ones. Exit 2
   now refuses a POSIX class such as `[[:alpha:]]`, a pattern holding a line
@@ -247,7 +246,9 @@ ones. Order does not matter.
   mark, which python-semantic-release's TOML 1.0 parser cannot read. It
   replaces each repository's own copy of that check.
 - **`check-commit-message.sh`** has new variable names and the same behaviour
-  and messages; consumers that byte-compare a vendored copy re-vendor it.
+  and messages as v2.3.2; consumers that byte-compare a vendored copy
+  re-vendor it, and one that vendored v2.2.1 also picks up the v2.3.x changes
+  to the script and its messages.
 
 ## Design
 
