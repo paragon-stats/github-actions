@@ -65,6 +65,10 @@ jobs:
       - uses: ./branch-name
         with:
           branch: ci/14-protected-trunk
+      # No exempt-pattern: the runner passes action.yml's default, ^dependabot/.
+      - uses: ./branch-name
+        with:
+          branch: dependabot/npm_and_yarn/rollup-4.69.0
       - id: refused
         continue-on-error: true
         uses: ./branch-name
