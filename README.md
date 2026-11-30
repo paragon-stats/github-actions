@@ -270,7 +270,12 @@ npm run check-dist      # rebuilds and fails if any */dist/ differs from git
 `rollup.config.mjs` is committed together with the rebuilt `*/dist/index.js`.
 The tracked pre-commit hook (`.githooks/pre-commit`, enabled by `core.hooksPath`
 in [`.gitconfig`](.gitconfig)) runs `check-dist` and refuses the commit when
-the staged bundles are not the build of the sources; the `typescript` job of
+the staged bundles are not the build of the sources. It runs only when the
+commit stages something under `src/`, the package files, the bundler or
+TypeScript configuration or a `*/dist/`, so a docs-only commit needs no
+Node.js. It builds from the working tree, not the index: a staged bundle
+whose matching source change is left unstaged passes the hook, and the
+`typescript` job then refuses it. The `typescript` job of
 the test workflow runs the same check, so a stale bundle cannot merge and no
 release tag points at one. A Dependabot update that changes a bundle needs
 `npm run bundle` committed on its branch.
