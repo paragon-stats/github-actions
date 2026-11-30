@@ -1,3 +1,0 @@
-## Acceptance criteria
-- [ ] top
-> - [ ] quoted
