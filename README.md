@@ -333,10 +333,10 @@ the ESLint, typescript-eslint and `eslint-plugin-unicorn` rules SonarJS takes
 from those plugins. Not covered locally: the profile's two `eslint-plugin-import`
 rules (S3863 duplicate imports, S6861 mutable exports), rules for JSX, React,
 Angular and Vue, and the small adjustments SonarJS makes to some rules it takes
-from other plugins; SonarCloud still checks those on the pull request. The
-`overrides` entry in `package.json` holds `eslint-plugin-sonarjs` 4.2.2 on
-`minimatch` 11.0.9, which fixes GHSA-g3hv-75wg-m249; drop it once the plugin is
-past 4.2.3.
+from other plugins; SonarCloud still checks those on the pull request.
+Duplicated blocks and CodeQL alerts are not checked locally either: no
+duplicate detector is a dependency here, and CodeQL runs only in the `codeql`
+workflow, over the sources and the committed bundles.
 
 Sources live in `src/<action>/`, shared code in `src/shared/`, tests in
 `__tests__/<action>/`. `.npmrc` pins exact versions, runs no dependency's
