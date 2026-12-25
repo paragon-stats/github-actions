@@ -1,5 +1,0 @@
-@leader
-
-### Acceptance criteria
-- [ ] a
-

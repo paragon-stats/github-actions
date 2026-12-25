@@ -10,42 +10,80 @@ permissions:
   contents: read
 
 jobs:
-  branch-name:
-    name: branch-name (${{ matrix.case.name }})
+  # The TypeScript actions: format, lint (the naming rule included), types, the
+  # tests with their coverage threshold, ShellCheck on the composite actions'
+  # run: blocks, and the bundle check: every committed */dist/ must be the
+  # build of the sources at this commit, so a tag never points at a stale one.
+  typescript:
+    name: typescript
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run shellcheck
+      - name: check-dist
+        run: npm run check-dist
+
+  # actionlint runs ShellCheck on every workflow run: block; the composite
+  # actions' blocks, which it does not read, are checked in the typescript job.
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: actionlint 1.7.12 with ShellCheck 0.11.0
+        run: docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+  # The bundles load on the runner's node24 on both operating systems; the cases
+  # themselves are the tests in the typescript job.
+  bundles:
+    name: bundles (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        case:
-          - {name: valid, branch: 'ci/14-protected-trunk', expect: success}
-          - {name: valid-multi-hyphen, branch: 'chore/198-github-mcp-server', expect: success}
-          - {name: exempt-bot, branch: 'dependabot/nuget/xunit-4.0.0', expect: success}
-          # The org retired its release-PR bot; its branch prefix is no longer
-          # exempt, so the dead exemption cannot silently return.
-          - {name: no-dead-bot-exemption, branch: 'release-please--branches--main', expect: failure}
-          - {name: no-issue-number, branch: 'ci/protected-trunk', expect: failure}
-          - {name: unknown-type, branch: 'wip/14-something', expect: failure}
-          - {name: uppercase, branch: 'ci/14-Protected-Trunk', expect: failure}
-          # Proves the type set is read from the shared commit-types.txt: this
-          # type exists only there, never in an action.yml default.
-          - {name: security-type, branch: 'security/42-harden-workflows', expect: success}
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - id: run
+        with:
+          persist-credentials: false
+      - uses: ./branch-name
+        with:
+          branch: ci/14-protected-trunk
+      # No exempt-pattern: the runner passes action.yml's default, ^dependabot/.
+      - uses: ./branch-name
+        with:
+          branch: dependabot/npm_and_yarn/rollup-4.69.0
+      - id: refused
         continue-on-error: true
         uses: ./branch-name
         with:
-          branch: ${{ matrix.case.branch }}
+          branch: wip/14-something
+      # This repository's own bump mapping, in place of the inline python3 check.
+      - uses: ./release-policy
       - name: assert
         shell: bash
         env:
-          OUTCOME: ${{ steps.run.outcome }}
-          EXPECT: ${{ matrix.case.expect }}
+          REFUSED: ${{ steps.refused.outcome }}
         run: |
           set -euo pipefail
-          [ "$OUTCOME" = "$EXPECT" ] || { echo "::error::expected $EXPECT, got $OUTCOME"; exit 1; }
-          echo "OK: $EXPECT"
+          [[ "$REFUSED" == "failure" ]] || { echo "::error::refused branch: expected failure, got $REFUSED"; exit 1; }
+          echo "OK: failure"
 
   check-commit-message:
     name: check-commit-message (${{ matrix.case.name }})
@@ -118,7 +156,7 @@ jobs:
           EXPECT: ${{ matrix.case.expect }}
         run: |
           set -euo pipefail
-          [ "$OUTCOME" = "$EXPECT" ] || { echo "::error::expected $EXPECT, got $OUTCOME"; exit 1; }
+          [[ "$OUTCOME" == "$EXPECT" ]] || { echo "::error::expected $EXPECT, got $OUTCOME"; exit 1; }
           echo "OK: $EXPECT"
 
   # A UTF-8 BOM cannot be expressed in the matrix, and a path list large enough
@@ -153,9 +191,10 @@ jobs:
         run: |
           set -euo pipefail
           printf 'feat: add a parser\n' > "$RUNNER_TEMP/big-msg.txt"
-          { printf 'src/hit.cs'; for i in $(seq 1 5000); do printf ' docs/file%05d.md' "$i"; done; } > "$RUNNER_TEMP/paths.txt"
-          echo "bytes=$(wc -c < "$RUNNER_TEMP/paths.txt")" >> "$GITHUB_OUTPUT"
-          { echo 'paths<<EOF'; cat "$RUNNER_TEMP/paths.txt"; echo; echo 'EOF'; } >> "$GITHUB_OUTPUT"
+          paths_file="$RUNNER_TEMP/paths.txt"
+          { printf 'src/hit.cs'; for file_number in $(seq 1 5000); do printf ' docs/file%05d.md' "$file_number"; done; } > "$paths_file"
+          echo "bytes=$(wc -c < "$paths_file")" >> "$GITHUB_OUTPUT"
+          { echo 'paths<<EOF'; cat "$paths_file"; echo; echo 'EOF'; } >> "$GITHUB_OUTPUT"
       - id: oversized
         continue-on-error: true
         uses: ./check-commit-message
@@ -171,8 +210,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          while read -r t _; do
-            printf '%s: exercise the fact-set\n' "$t" > "$RUNNER_TEMP/type.txt"
+          while read -r commit_type _; do
+            printf '%s: exercise the fact-set\n' "$commit_type" > "$RUNNER_TEMP/type.txt"
             MESSAGE_FILE="$RUNNER_TEMP/type.txt" CHANGED_PATHS='src/x.cs' TYPES_FILE=commit-types.txt \
               bash check-commit-message/check-commit-message.sh
           done < <(grep -vE '^[[:space:]]*(#|$)' commit-types.txt)
@@ -200,41 +239,35 @@ jobs:
         run: |
           set -euo pipefail
           printf 'ci: tidy\n' > "$RUNNER_TEMP/bad-msg.txt"
-          rc=0
-          out="$(MESSAGE_FILE="$RUNNER_TEMP/bad-msg.txt" EXEMPT_PATTERN='^(Merge |fixup!' TYPES_FILE=commit-types.txt \
-            bash check-commit-message/check-commit-message.sh 2>&1)" || rc=$?
-          [[ "$rc" == "2" ]] || { echo "::error::invalid pattern: expected exit 2, got $rc"; exit 1; }
-          case "$out" in
-            *'Unmatched ( or \('*) echo "OK: $out" ;;
-            *) echo "::error::invalid pattern: grep's message is missing from: $out"; exit 1 ;;
+          exit_status=0
+          output="$(MESSAGE_FILE="$RUNNER_TEMP/bad-msg.txt" EXEMPT_PATTERN='^(Merge |fixup!' TYPES_FILE=commit-types.txt \
+            bash check-commit-message/check-commit-message.sh 2>&1)" || exit_status=$?
+          [[ "$exit_status" == "2" ]] || { echo "::error::invalid pattern: expected exit 2, got $exit_status"; exit 1; }
+          case "$output" in
+            *'Unmatched ( or \('*) echo "OK: $output" ;;
+            *) echo "::error::invalid pattern: grep's message is missing from: $output"; exit 1 ;;
           esac
 
       # A control character in a pattern must not start a workflow command on a
       # log line of its own: the echoed pattern has it replaced by a space.
+      # branch-name's own case is a test in the typescript job.
       - name: fixture - a control character in a pattern is not echoed
         shell: bash
         run: |
           set -euo pipefail
-          printf 'ci: tidy\n' > "$RUNNER_TEMP/bad-msg.txt"
-          # branch-name's script, taken from its action.yml.
-          sed -n '/^      run: |$/,$p' branch-name/action.yml | sed '1d; s/^        //' > "$RUNNER_TEMP/branch-name.sh"
-          for bad in $'(\n::error::injected' $'(\r::error::injected'; do
-            for which in branch-name check-commit-message; do
-              rc=0
-              if [[ "$which" == "branch-name" ]]; then
-                out="$(BRANCH=ci/1-x TYPES='feat|fix' EXEMPT_PATTERN="$bad" bash "$RUNNER_TEMP/branch-name.sh" 2>&1)" || rc=$?
-              else
-                out="$(MESSAGE_FILE="$RUNNER_TEMP/bad-msg.txt" EXEMPT_PATTERN="$bad" TYPES_FILE=commit-types.txt \
-                  bash check-commit-message/check-commit-message.sh 2>&1)" || rc=$?
-              fi
-              [[ "$rc" == "2" ]] || { echo "::error::$which: expected exit 2, got $rc"; exit 1; }
-              if [[ "$out" == *$'\n::error::injected'* || "$out" == *$'\r::error::injected'* ]]; then
-                echo "::error::$which: the pattern started a log line of its own"
-                exit 1
-              fi
-              [[ "$out" == *'( ::error::injected'* ]] || { echo "::error::$which: the pattern is not echoed with a space"; exit 1; }
-              echo "OK: $which"
-            done
+          message_file="$RUNNER_TEMP/bad-msg.txt"
+          printf 'ci: tidy\n' > "$message_file"
+          for pattern in $'(\n::error::injected' $'(\r::error::injected'; do
+            exit_status=0
+            output="$(MESSAGE_FILE="$message_file" EXEMPT_PATTERN="$pattern" TYPES_FILE=commit-types.txt \
+              bash check-commit-message/check-commit-message.sh 2>&1)" || exit_status=$?
+            [[ "$exit_status" == "2" ]] || { echo "::error::expected exit 2, got $exit_status"; exit 1; }
+            if [[ "$output" == *$'\n::error::injected'* || "$output" == *$'\r::error::injected'* ]]; then
+              echo "::error::the pattern started a log line of its own"
+              exit 1
+            fi
+            [[ "$output" == *'( ::error::injected'* ]] || { echo "::error::the pattern is not echoed with a space"; exit 1; }
+            echo "OK: check-commit-message"
           done
 
       - name: assert
@@ -246,70 +279,19 @@ jobs:
           BYTES: ${{ steps.big.outputs.bytes }}
         run: |
           set -euo pipefail
-          rc=0
-          [ "$BOM" = "success" ] || { echo "::error::BOM: expected success, got $BOM"; rc=1; }
-          [ "$OVERSIZED" = "success" ] || { echo "::error::oversized ($BYTES bytes): expected success, got $OVERSIZED"; rc=1; }
-          [ "$GLOB" = "failure" ] || { echo "::error::glob: expected failure, got $GLOB"; rc=1; }
-          [ "$rc" = "0" ] && echo "OK (path list was $BYTES bytes)"
-          exit "$rc"
-
-  # The edit is pure text and its check runs on HTML recorded from GitHub, so the
-  # cases (CRLF, fences, comments, setext headings...) live in a script that the
-  # workflow and a dev box both run, with no call to GitHub.
-  tick-criteria:
-    name: tick-criteria
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - shell: bash
-        run: bash tick-criteria/test.sh
-
-  # D2 applied to ourselves: pyproject.toml restates the bump mapping for PSR,
-  # commit-types.txt stays the source of truth, drift fails the build.
-  bump-mapping-drift:
-    name: bump mapping matches commit-types.txt
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-      - shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import sys, tomllib
-
-          types = {}
-          bad = [c[0] for c in (l.split("#")[0].split() for l in open("commit-types.txt")) if len(c) == 1]
-          if bad:
-              print(f"::error::commit-types.txt rows missing the bump column: {', '.join(bad)}")
-              sys.exit(1)
-          for line in open("commit-types.txt"):
-              cols = line.split("#")[0].split()
-              if cols:
-                  types[cols[0]] = cols[1]
-
-          opts = tomllib.load(open("pyproject.toml", "rb"))["tool"]["semantic_release"]["commit_parser_options"]
-          checks = {
-              "allowed_tags": sorted(types),
-              "minor_tags": sorted(t for t, b in types.items() if b == "minor"),
-              "patch_tags": sorted(t for t, b in types.items() if b == "patch"),
-          }
-          rc = 0
-          for key, want in checks.items():
-              got = sorted(opts[key])
-              if got != want:
-                  print(f"::error::pyproject {key} drifted: {got} != commit-types.txt {want}")
-                  rc = 1
-          sys.exit(rc)
-          PY
+          failed=0
+          [[ "$BOM" == "success" ]] || { echo "::error::BOM: expected success, got $BOM"; failed=1; }
+          [[ "$OVERSIZED" == "success" ]] || { echo "::error::oversized ($BYTES bytes): expected success, got $OVERSIZED"; failed=1; }
+          [[ "$GLOB" == "failure" ]] || { echo "::error::glob: expected failure, got $GLOB"; failed=1; }
+          [[ "$failed" == "0" ]] && echo "OK (path list was $BYTES bytes)"
+          exit "$failed"
 
   # Cuts the release for whatever landed on main, once every check above is
   # green - v1.1.0 shipped broken precisely because tagging outran CI. PSR
   # pushes the vX.Y.Z tag and the GitHub release; the moving major tag is ours.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [branch-name, check-commit-message, check-commit-message-edge, tick-criteria, bump-mapping-drift]
+    needs: [typescript, actionlint, bundles, check-commit-message, check-commit-message-edge]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -345,24 +327,26 @@ jobs:
           # float to the newest matching release; vX.Y.Z and SHAs never move.
           major="${TAG%%.*}"
           minor="${TAG%.*}"
+          release_commit="$(git rev-parse "refs/tags/$TAG^{commit}")"
           for float in "$major" "$minor" latest; do
+            float_ref="refs/tags/$float"
             # show-ref exits 1 for a missing ref and 128 or more when git
             # fails; only the first is "no floating tag yet".
             exists=0
-            git show-ref --verify --quiet "refs/tags/$float" || exists=$?
+            git show-ref --verify --quiet "$float_ref" || exists=$?
             case "$exists" in
-              0) at="$(git rev-parse "refs/tags/$float^{commit}")" ;;
-              1) at="" ;;
+              0) points_at="$(git rev-parse "$float_ref^{commit}")" ;;
+              1) points_at="" ;;
               *)
                 echo "::error::could not look up the tag $float (git exit $exists)"
                 exit 1
                 ;;
             esac
-            if [[ "$at" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]]; then
+            if [[ "$points_at" != "$release_commit" ]]; then
               # Lightweight pointers by design; -c overrides the tag.gpgSign=true
               # the signing step set, which would otherwise demand an editor.
-              git -c tag.gpgSign=false tag -f "$float" "$TAG^{commit}"
-              git push -f origin "refs/tags/$float"
+              git -c tag.gpgSign=false tag -f "$float" "$release_commit"
+              git push -f origin "$float_ref"
               echo "moved $float -> $TAG"
             else
               echo "$float already at $TAG"

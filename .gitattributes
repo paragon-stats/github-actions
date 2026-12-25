@@ -1,1 +1,5 @@
-tick-criteria/fixtures/* -text
+# Every text file is stored and checked out with LF, so a bundle built on
+# Windows is byte-identical to the one the bundle check builds on Linux.
+* text=auto eol=lf
+# The committed bundles are build output: collapsed in GitHub's diff view.
+*/dist/** linguist-generated=true

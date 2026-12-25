@@ -1,0 +1,17 @@
+name: release-policy
+description: >-
+  Check that the bump mapping in a repository's pyproject.toml agrees with the
+  org's commit-types.txt.
+
+inputs:
+  pyproject-file:
+    description: >-
+      The pyproject.toml whose [tool.semantic_release.commit_parser_options]
+      declares allowed_tags, minor_tags and patch_tags for the release action.
+      Relative to the workspace.
+    required: false
+    default: 'pyproject.toml'
+
+runs:
+  using: node24
+  main: dist/index.js
