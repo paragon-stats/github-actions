@@ -10,10 +10,8 @@ updates:
     # keeps its action.yml in its own directory, so each is listed.
     directories:
       - "/"
-      - "/branch-name"
       - "/check-commit-message"
       - "/release"
-      - "/tick-criteria"
     schedule:
       interval: daily
       time: "06:00"
@@ -31,6 +29,28 @@ updates:
       include: scope
     groups:
       github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  # The TypeScript actions' one package at the root. An update that changes a
+  # bundle fails the bundle check until `npm run bundle` is committed on the
+  # pull request's branch, since Dependabot does not rebuild */dist/.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: daily
+      time: "06:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 50
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+      include: scope
+    groups:
+      npm:
         patterns:
           - "*"
         update-types:
