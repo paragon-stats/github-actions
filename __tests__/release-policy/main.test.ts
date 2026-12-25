@@ -10,6 +10,7 @@ import {
   recorder,
   repositoryRoot,
   runEntry,
+  runInProcess,
   scratchFiles
 } from '../recorder.ts'
 
@@ -389,22 +390,10 @@ await test('release-policy run', async (suite) => {
   await suite.test(
     'reads pyproject-file from INPUT_PYPROJECT-FILE',
     (context) => {
-      const written: string[] = []
-      context.mock.method(process.stdout, 'write', (chunk: string) => {
-        written.push(chunk)
-        return true
+      const { exitCode, written } = runInProcess(context, run, {
+        'pyproject-file': join(repositoryRoot, 'pyproject.toml')
       })
-      process.env['INPUT_PYPROJECT-FILE'] = join(
-        repositoryRoot,
-        'pyproject.toml'
-      )
-      try {
-        run()
-        assert.equal(process.exitCode, 0)
-      } finally {
-        process.exitCode = 0
-        delete process.env['INPUT_PYPROJECT-FILE']
-      }
+      assert.equal(exitCode, 0)
       assert.equal(written.length, 1)
       assert.match(
         written[0] ?? '',

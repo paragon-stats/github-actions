@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { checkBranch, run } from '../../src/branch-name/main.ts'
 import { commitTypesFile } from '../../src/shared/commit-types.ts'
-import { recorder, runEntry, scratchFiles } from '../recorder.ts'
+import { recorder, runEntry, runInProcess, scratchFiles } from '../recorder.ts'
 
 const typesFile = fileURLToPath(commitTypesFile)
 
@@ -204,34 +204,31 @@ await test('branch-name', async (suite) => {
 })
 
 await test('branch-name run', async (suite) => {
-  await suite.test(
-    'reads the inputs from INPUT_ variables and sets the exit code',
-    (context) => {
-      const written: string[] = []
-      context.mock.method(process.stdout, 'write', (chunk: string) => {
-        written.push(chunk)
-        return true
-      })
-      process.env.INPUT_BRANCH = 'ci/1-x'
-      process.env['INPUT_EXEMPT-PATTERN'] = '(\n::error::injected'
-      try {
-        run()
-        assert.equal(process.exitCode, 2)
-      } finally {
-        process.exitCode = 0
-        delete process.env.INPUT_BRANCH
-        delete process.env['INPUT_EXEMPT-PATTERN']
+  // The control character is printed as a space, so no line of its own starts
+  // a workflow command.
+  const controlCharacters: [string, string][] = [
+    ['a line feed', '\n'],
+    ['a carriage return', '\r']
+  ]
+  for (const [name, controlCharacter] of controlCharacters) {
+    await suite.test(
+      `reads INPUT_ variables and prints ${name} in a pattern as a space`,
+      (context) => {
+        const { exitCode, written } = runInProcess(context, run, {
+          branch: 'ci/1-x',
+          'exempt-pattern': `(${controlCharacter}::error::injected`
+        })
+        assert.equal(exitCode, 2)
+        assert.equal(written.length, 1)
+        assert.match(
+          written[0] ?? '',
+          /^::error::invalid regex in types\/exempt-pattern: \( ::error::injected \(/
+        )
+        assert.equal((written[0] ?? '').split('\n').length, 2)
+        assert.ok(!(written[0] ?? '').includes('\r'))
       }
-      // The control character is printed as a space, so no line of its own starts
-      // a workflow command.
-      assert.equal(written.length, 1)
-      assert.match(
-        written[0] ?? '',
-        /^::error::invalid regex in types\/exempt-pattern: \( ::error::injected \(/
-      )
-      assert.equal((written[0] ?? '').split('\n').length, 2)
-    }
-  )
+    )
+  }
 
   for (const entry of [
     'src/branch-name/index.ts',
@@ -260,33 +257,6 @@ await test('branch-name run', async (suite) => {
       assert.equal(runEntry(entry, { branch: '' }).status, 2)
     })
   }
-
-  await suite.test(
-    'prints a carriage return in a pattern as a space',
-    (context) => {
-      const written: string[] = []
-      context.mock.method(process.stdout, 'write', (chunk: string) => {
-        written.push(chunk)
-        return true
-      })
-      process.env.INPUT_BRANCH = 'ci/1-x'
-      process.env['INPUT_EXEMPT-PATTERN'] = '(\r::error::injected'
-      try {
-        run()
-        assert.equal(process.exitCode, 2)
-      } finally {
-        process.exitCode = 0
-        delete process.env.INPUT_BRANCH
-        delete process.env['INPUT_EXEMPT-PATTERN']
-      }
-      assert.equal(written.length, 1)
-      assert.match(
-        written[0] ?? '',
-        /^::error::invalid regex in types\/exempt-pattern: \( ::error::injected \(/
-      )
-      assert.ok(!(written[0] ?? '').includes('\r'))
-    }
-  )
 })
 
 interface DialectCase {

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Log } from '../src/shared/log.ts'
 
@@ -34,6 +35,36 @@ export function scratchFiles(files: Record<string, string>): string {
   return directory
 }
 
+function inputVariable(name: string): string {
+  return `INPUT_${name.toUpperCase()}`
+}
+
+// The exit code and the input variables are put back afterwards: run() sets
+// process.exitCode, which would otherwise fail the test file's own process.
+export function runInProcess(
+  context: TestContext,
+  entry: () => void,
+  inputs: Record<string, string>
+): { exitCode: typeof process.exitCode; written: string[] } {
+  const written: string[] = []
+  context.mock.method(process.stdout, 'write', (chunk: string) => {
+    written.push(chunk)
+    return true
+  })
+  for (const [name, value] of Object.entries(inputs)) {
+    process.env[inputVariable(name)] = value
+  }
+  try {
+    entry()
+    return { exitCode: process.exitCode, written }
+  } finally {
+    process.exitCode = 0
+    for (const name of Object.keys(inputs)) {
+      Reflect.deleteProperty(process.env, inputVariable(name))
+    }
+  }
+}
+
 // Runs an action entry point as the runner does: inputs as INPUT_<NAME>
 // variables, the workspace as the working directory.
 export function runEntry(
@@ -43,7 +74,7 @@ export function runEntry(
 ): { status: number | null; stdout: string } {
   const environment: NodeJS.ProcessEnv = { ...process.env }
   for (const [name, value] of Object.entries(inputs)) {
-    environment[`INPUT_${name.toUpperCase()}`] = value
+    environment[inputVariable(name)] = value
   }
   const result = spawnSync(process.execPath, [join(repositoryRoot, entry)], {
     cwd: workspace,
