@@ -326,6 +326,15 @@ The `typescript` job of the test workflow runs the same check, so a stale bundle
 release tag points at one. A Dependabot update that changes a bundle needs
 `npm run bundle` committed on its branch.
 
+**One rewrite of the bundled TOML library:** the code-scanning gate reads the
+committed bundles, third-party code included, and reports two stores that
+`smol-toml` 1.9.1 overwrites before any read (`parseInlineTable`, `parseArray`).
+[`script/smol-toml-stores.ts`](script/smol-toml-stores.ts) removes those two and
+nothing else; the build fails on any other `smol-toml` version, on either
+expression not found exactly once in its function, or on the module missing.
+The library's licence notice stays, and the plugin goes once `smol-toml` drops
+the stores upstream.
+
 **SonarCloud before the push:** the pull request's SonarCloud gate allows no
 new finding. [`eslint-sonar.mjs`](eslint-sonar.mjs) runs the gate's "Sonar way"
 rules for TypeScript in `npm run lint`: `eslint-plugin-sonarjs`'s own rules and

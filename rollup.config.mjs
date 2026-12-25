@@ -1,6 +1,7 @@
 // See: https://rollupjs.org/introduction/
 import nodeResolve from '@rollup/plugin-node-resolve'
 import typescript from '@rollup/plugin-typescript'
+import { smolTomlStores } from './script/smol-toml-stores.ts'
 
 // One self-contained bundle per action, written where its action.yml points.
 const actions = ['branch-name', 'release-policy']
@@ -17,7 +18,10 @@ const config = actions.map((action) => ({
   plugins: [
     // allowJs and checkJs are for type-checking the .mjs configuration files only.
     typescript({ include: ['src/**/*.ts'], allowJs: false, checkJs: false }),
-    nodeResolve({ preferBuiltins: true })
+    nodeResolve({ preferBuiltins: true }),
+    // Only release-policy bundles smol-toml; the plugin fails a build it does
+    // not apply to.
+    ...(action === 'release-policy' ? [smolTomlStores()] : [])
   ]
 }))
 

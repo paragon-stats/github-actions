@@ -815,7 +815,7 @@ function parseInlineTable(ctx) {
     let c;
     while (ctx.p < ctx.s.length) {
         skipVoid(ctx);
-        if ((c = ctx.s.charCodeAt(ctx.p)) === 0x7d /* } */) {
+        if (ctx.s.charCodeAt(ctx.p) === 0x7d /* } */) {
             ctx.p++;
             return res;
         }
@@ -863,7 +863,7 @@ function parseArray(ctx) {
     let c;
     while (ctx.p < ctx.s.length) {
         skipVoid(ctx);
-        if ((c = ctx.s.charCodeAt(ctx.p)) === 0x5d /* ] */) {
+        if (ctx.s.charCodeAt(ctx.p) === 0x5d /* ] */) {
             ctx.p++;
             return res;
         }

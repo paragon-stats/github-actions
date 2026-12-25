@@ -10,7 +10,7 @@ set -euo pipefail
 
 # Only a staged change that can alter a bundle needs Node.js and a rebuild;
 # .gitattributes can change the bundles' committed line endings.
-if git diff --cached --quiet -- src package.json package-lock.json rollup.config.mjs tsconfig.json .gitattributes '*/dist/*'; then
+if git diff --cached --quiet -- src package.json package-lock.json rollup.config.mjs script/smol-toml-stores.ts tsconfig.json .gitattributes '*/dist/*'; then
   exit 0
 fi
 if [[ ! -d node_modules ]]; then
