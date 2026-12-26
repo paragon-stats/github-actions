@@ -100,13 +100,15 @@ await test('release-notes', async (suite) => {
         action
       )
     }
-    const [wanted, locked] = ['in', 'txt'].map((extension) =>
-      readFileSync(
-        join(repositoryRoot, 'release', `requirements.${extension}`),
-        'utf8'
-      )
+    const wanted = readFileSync(
+      join(repositoryRoot, 'release', 'requirements.in'),
+      'utf8'
+    ).trimEnd()
+    const locked = readFileSync(
+      join(repositoryRoot, 'release', 'requirements.txt'),
+      'utf8'
     )
-    assert.ok(locked?.includes(`\n${wanted?.trimEnd()} \\\n    --hash=sha256:`))
+    assert.ok(locked.includes(`\n${wanted} \\\n    --hash=sha256:`))
   })
 
   await suite.test('checks the release, then posts the notes', () => {
