@@ -13,6 +13,7 @@ same rule cannot drift between repos written in different languages.
 | [`branch-name`](branch-name/) | Validate a branch name follows `<type>/<issue#>-<short-kebab-summary>`. |
 | [`release-policy`](release-policy/) | Check that the bump mapping in `pyproject.toml` agrees with `commit-types.txt`. |
 | [`release`](release/) | Cut a release with python-semantic-release, tag-only: bump from Conventional Commits, GPG-signed tag, GitHub Release. The org's release tool. |
+| [`release-notes`](release-notes/) | Replace the body of a published GitHub Release with the notes python-semantic-release generates for its tag. |
 
 ## Usage
 
@@ -94,6 +95,7 @@ default branch it computes the bump from Conventional Commits since the last
 `v*` tag (per the fact-set above), pushes a GPG-signed tag, and creates the
 GitHub Release. Tag-only by design — no changelog file, no release PR, no bot
 commit — so it works under rulesets that forbid pushes to the default branch.
+Run it on a Linux runner: its lock file is resolved for Linux.
 
 A consuming repo must provide (all enforced fail-closed by the action):
 
@@ -126,8 +128,9 @@ A consuming repo must provide (all enforced fail-closed by the action):
    Release; `'false'` pushes the tag only, for repos with **immutable
    releases** that attach build assets: their publish job creates the Release
    itself (draft, assets, then published) in the same workflow, since a
-   GITHUB_TOKEN-created Release fires no other workflows. Reference
-   implementation: `paragon-stats/.github/workflows/release.yml`.
+   GITHUB_TOKEN-created Release fires no other workflows. With `'false'` the
+   action writes no release notes; [`release-notes`](#release-notes) adds them
+   once the Release is published, and its section shows the steps in order.
 
 Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`). Both
 are the values python-semantic-release writes to `GITHUB_OUTPUT`: `released`
@@ -140,6 +143,46 @@ after tagging (the push is refused, or creating the GitHub Release fails),
 as on `released`.
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
+
+## Release notes
+
+The [`release-notes`](release-notes/) action replaces the body of a published
+GitHub Release with the notes python-semantic-release generates for its tag. It
+is for a repository that calls [`release`](release/) with
+`vcs-release: 'false'` and publishes the Release itself. GitHub still accepts
+an edit of the notes after publishing, on [immutable releases][immutable] too.
+
+```yaml
+- uses: actions/checkout@<sha>  # vX
+  with:
+    ref: ${{ github.event.repository.default_branch }}
+    fetch-depth: 0
+    persist-credentials: false
+# ... create the draft, upload the assets, publish the Release ...
+- uses: paragon-stats/github-actions/release-notes@<sha>  # vX.Y.Z
+  with:
+    tag: ${{ needs.release.outputs.tag }}
+```
+
+A consuming repo must provide (the step fails without any of these):
+
+1. **A full checkout of the default branch** — `fetch-depth: 0`, and not the
+   tag: python-semantic-release refuses a detached checkout, and a branch
+   outside its release groups.
+2. **`contents: write`** for `github-token` (default `github.token`).
+3. **Bump policy in `pyproject.toml`** — the same table `release` reads.
+4. **A Release already published for `tag`** (`vX.Y.Z`) — the action creates
+   none. A missing Release, a draft, and a lookup that fails for any other
+   reason all stop it before python-semantic-release is installed.
+
+The new body overwrites the old one, and the step fails if the body is empty
+afterwards. The title, the assets and the prerelease and latest marks are not
+part of the edit. python-semantic-release also writes its changelog file
+(`CHANGELOG.md` by default) in the workspace; nothing is committed. The steps
+use `bash`, `git`, `gh` and `pip`, and need a Linux runner: the lock file they
+install is resolved for Linux.
+
+[immutable]: https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
 
 ## Branch names
 
@@ -348,8 +391,10 @@ commit-types.txt (<n> types)`, and the `branch-name` step prints
   command of its own.
 - `check-commit-message` stays a composite action over one bash script, because
   consumers vendor that script byte for byte and run it from local commit hooks
-  that have no Node.js. `release` stays a composite action over
-  python-semantic-release.
+  that have no Node.js. `release` and `release-notes` are composite actions over
+  python-semantic-release. Both install it from `release/requirements.txt`,
+  which pins every package by hash; see
+  [Developing](#developing) for how to refresh it.
 - No container actions: an image would add supply-chain surface for nothing.
 
 ### The naming rule
@@ -375,9 +420,10 @@ regular expressions; names used but declared elsewhere; generic words such as
 `tmpp`); whether a name tells a newcomer what it holds.
 
 No published shell linter checks identifier length, so in the shell (the
-`run:` blocks of `release` and the workflows, and `check-commit-message.sh`)
-the rule is review-only. For `check-commit-message.sh` it stays review-only by
-design: the script must remain plain bash that consumers vendor unchanged.
+`run:` blocks of `release`, `release-notes` and the workflows, and
+`check-commit-message.sh`) the rule is review-only. For
+`check-commit-message.sh` it stays review-only by design: the script must remain
+plain bash that consumers vendor unchanged.
 `npm run shellcheck` refuses any `# shellcheck` directive and any `.shellcheckrc`
 in the tree, either of which could switch a check off (the pinned actionlint
 reads a `.shellcheckrc` too), and runs ShellCheck with `--norc`.
@@ -434,6 +480,22 @@ from other plugins; SonarCloud still checks those on the pull request.
 Duplicated blocks and CodeQL alerts are not checked locally either: no
 duplicate detector is a dependency here, and CodeQL runs only in the `codeql`
 workflow, over the sources and the committed bundles.
+
+**The Python lock file:** `release/requirements.in` names python-semantic-release
+and its version; pip-compile writes `release/requirements.txt` from it. The
+actions set up no Python, so the file is resolved for the one on
+`ubuntu-latest`. The `pip` entry in `.github/dependabot.yml` asks Dependabot to
+update it, the packages underneath included. By hand, edit `requirements.in` if
+the version changes, then run this from the repository root in PowerShell and
+commit both files:
+
+```powershell
+docker run --rm -v "${PWD}:/repo" -w /repo/release python:3.14-slim sh -c "pip install --only-binary :all: pip-tools==7.7.0 && pip-compile --upgrade --generate-hashes --allow-unsafe --strip-extras --pip-args='--only-binary :all: --uploaded-prior-to P7D' requirements.in"
+```
+
+A test fails when the two files name different versions, or when an action
+installs anything else. The `lock-file` job of the test workflow installs the
+file as the actions do.
 
 Sources live in `src/<action>/`, shared code in `src/shared/`, tests in
 `__tests__/<action>/`. `.npmrc` pins exact versions, runs no dependency's

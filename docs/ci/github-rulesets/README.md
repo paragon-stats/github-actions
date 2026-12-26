@@ -9,6 +9,8 @@ The repository admin applies it by hand; nothing in CI changes repository settin
 - Signed commits.
 - Pull requests only, merge commits only, with every review thread resolved before merge. No approving review is required.
 - A pull request that introduces a CodeQL alert cannot merge.
+- The jobs of the test workflow must pass, so a workflow file GitHub cannot read blocks the merge as well.
+  The cases of the `check-commit-message` matrix are not listed: their names change with the cases, and a failed one still holds back the release.
 
 The one bypass actor is the repository operator (user id 35460307) in `pull_request` mode, so the sole maintainer can merge their own pull requests.
 Direct pushes to `main` stay blocked.

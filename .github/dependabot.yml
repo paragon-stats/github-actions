@@ -12,6 +12,7 @@ updates:
       - "/"
       - "/check-commit-message"
       - "/release"
+      - "/release-notes"
     schedule:
       interval: daily
       time: "06:00"
@@ -29,6 +30,33 @@ updates:
       include: scope
     groups:
       github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  # The lock file `release` and `release-notes` install: requirements.txt, which
+  # pip-compile writes from requirements.in. requirements.in names only
+  # python-semantic-release, and version updates cover only what a manifest
+  # names, so `allow` adds the packages underneath.
+  - package-ecosystem: pip
+    directory: "/release"
+    allow:
+      - dependency-type: "all"
+    schedule:
+      interval: daily
+      time: "06:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 50
+    cooldown:
+      default-days: 7
+    # `fix`, not `chore`: the published actions install this file, so a merged
+    # update must cut a release.
+    commit-message:
+      prefix: "fix"
+      include: scope
+    groups:
+      pip:
         patterns:
           - "*"
         update-types:

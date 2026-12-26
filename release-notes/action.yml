@@ -1,0 +1,80 @@
+name: release-notes
+description: >-
+  Replace the body of a published GitHub Release with the notes
+  python-semantic-release generates for its tag - for repos that call the
+  release action with vcs-release "false" and publish the Release themselves.
+  It never creates a Release and commits nothing. It needs a Linux runner,
+  because the lock file it installs is resolved for Linux.
+  Preconditions (enforced): a full checkout (actions/checkout fetch-depth: 0)
+  of the default branch, not of the tag, a [tool.semantic_release] section in
+  pyproject.toml, and a Release already published for the tag.
+
+inputs:
+  tag:
+    description: The vX.Y.Z tag whose published Release receives the notes.
+    required: true
+  github-token:
+    description: >-
+      Token used to read and edit the GitHub Release (contents: write).
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: verify preconditions
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::tag must have the form vX.Y.Z"
+          exit 1
+        fi
+        if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+          echo "::error::shallow clone: check out with fetch-depth: 0 so tags and history are present"
+          exit 1
+        fi
+        if ! grep -qs '^\[tool\.semantic_release\]' pyproject.toml; then
+          echo "::error::pyproject.toml lacks [tool.semantic_release]: declare the bump mapping (the action ships the mechanism, not the policy)"
+          exit 1
+        fi
+    # PSR tries to create a published release first and edits the body only when
+    # GitHub refuses that. Without this check a missing release would be
+    # published with no assets, and an immutable one can never gain them.
+    # The lookup by tag answers 404 for a draft as well.
+    - name: verify the release is published
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        if ! reason="$(gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" 2>&1)"; then
+          echo "::error::could not confirm a published release for $TAG (a draft does not count): $reason"
+          exit 1
+        fi
+    # Its own step, so the install never sees the token.
+    - name: install python-semantic-release
+      shell: bash
+      env:
+        REQUIREMENTS: ${{ github.action_path }}/../release/requirements.txt
+      run: |
+        set -euo pipefail
+        pip install --quiet --require-hashes --only-binary :all: -r "$REQUIREMENTS"
+    - name: post the release notes
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        # Without --strict a branch in no release group exits 0 with no notes
+        # posted. The changelog file this also writes stays in the workspace.
+        semantic-release --strict changelog --post-to-release-tag "$TAG"
+        body="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.body // ""')"
+        if [[ -z "$body" ]]; then
+          echo "::error::the release for $TAG has an empty body after posting the notes"
+          exit 1
+        fi
