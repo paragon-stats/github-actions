@@ -28,7 +28,7 @@
     "@types/node": "24.19.2",
     "eslint": "10.17.0",
     "eslint-plugin-sonarjs": "4.2.3",
-    "eslint-plugin-unicorn": "80.0.0",
+    "eslint-plugin-unicorn": "81.0.2",
     "prettier": "3.10.3",
     "rollup": "5.0.4",
     "tslib": "2.9.1",
