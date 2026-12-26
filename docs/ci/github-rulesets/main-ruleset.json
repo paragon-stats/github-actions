@@ -45,6 +45,39 @@
           }
         ]
       }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "do_not_enforce_on_create": false,
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {
+            "context": "typescript",
+            "integration_id": 15368
+          },
+          {
+            "context": "actionlint",
+            "integration_id": 15368
+          },
+          {
+            "context": "bundles (ubuntu-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "bundles (windows-latest)",
+            "integration_id": 15368
+          },
+          {
+            "context": "check-commit-message (edge)",
+            "integration_id": 15368
+          },
+          {
+            "context": "lock-file",
+            "integration_id": 15368
+          }
+        ]
+      }
     }
   ],
   "bypass_actors": [
