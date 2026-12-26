@@ -13,6 +13,7 @@ same rule cannot drift between repos written in different languages.
 | [`branch-name`](branch-name/) | Validate a branch name follows `<type>/<issue#>-<short-kebab-summary>`. |
 | [`release-policy`](release-policy/) | Check that the bump mapping in `pyproject.toml` agrees with `commit-types.txt`. |
 | [`release`](release/) | Cut a release with python-semantic-release, tag-only: bump from Conventional Commits, GPG-signed tag, GitHub Release. The org's release tool. |
+| [`release-notes`](release-notes/) | Replace the body of a published GitHub Release with the notes python-semantic-release generates for its tag. |
 
 ## Usage
 
@@ -126,7 +127,9 @@ A consuming repo must provide (all enforced fail-closed by the action):
    Release; `'false'` pushes the tag only, for repos with **immutable
    releases** that attach build assets: their publish job creates the Release
    itself (draft, assets, then published) in the same workflow, since a
-   GITHUB_TOKEN-created Release fires no other workflows. Reference
+   GITHUB_TOKEN-created Release fires no other workflows. With `'false'` the
+   action writes no release notes; [`release-notes`](#release-notes) adds them
+   once the Release is published. Reference
    implementation: `paragon-stats/.github/workflows/release.yml`.
 
 Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`). Both
@@ -140,6 +143,45 @@ after tagging (the push is refused, or creating the GitHub Release fails),
 as on `released`.
 Planned: `force-level` and prerelease inputs for deliberate 1.0/2.0 cuts and
 rc rehearsals (#1).
+
+## Release notes
+
+The [`release-notes`](release-notes/) action replaces the body of a published
+GitHub Release with the notes python-semantic-release generates for its tag. It
+is for a repository that calls [`release`](release/) with
+`vcs-release: 'false'` and publishes the Release itself. GitHub still accepts
+an edit of the notes after publishing, on [immutable releases][immutable] too.
+
+```yaml
+- uses: actions/checkout@<sha>  # vX
+  with:
+    ref: ${{ github.event.repository.default_branch }}
+    fetch-depth: 0
+    persist-credentials: false
+# ... create the draft, upload the assets, publish the Release ...
+- uses: paragon-stats/github-actions/release-notes@<sha>  # vX.Y.Z
+  with:
+    tag: ${{ needs.release.outputs.tag }}
+```
+
+A consuming repo must provide (the step fails without any of these):
+
+1. **A full checkout of the default branch** — `fetch-depth: 0`, and not the
+   tag: python-semantic-release refuses a detached checkout, and a branch
+   outside its release groups.
+2. **`contents: write`** for `github-token` (default `github.token`).
+3. **Bump policy in `pyproject.toml`** — the same table `release` reads.
+4. **A Release already published for `tag`** (`vX.Y.Z`) — the action creates
+   none. A missing Release, a draft, and a lookup that fails for any other
+   reason all stop it before python-semantic-release is installed.
+
+The new body overwrites the old one, and the step fails if the body is empty
+afterwards. The title, the assets and the prerelease and latest marks are not
+part of the edit. python-semantic-release also writes its changelog file
+(`CHANGELOG.md` by default) in the workspace; nothing is committed. The steps
+use `bash`, `git`, `gh` and `pip`.
+
+[immutable]: https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
 
 ## Branch names
 
@@ -348,8 +390,9 @@ commit-types.txt (<n> types)`, and the `branch-name` step prints
   command of its own.
 - `check-commit-message` stays a composite action over one bash script, because
   consumers vendor that script byte for byte and run it from local commit hooks
-  that have no Node.js. `release` stays a composite action over
-  python-semantic-release.
+  that have no Node.js. `release` and `release-notes` are composite actions over
+  python-semantic-release, and a test fails when the versions they install
+  differ.
 - No container actions: an image would add supply-chain surface for nothing.
 
 ### The naming rule
@@ -375,9 +418,9 @@ regular expressions; names used but declared elsewhere; generic words such as
 `tmpp`); whether a name tells a newcomer what it holds.
 
 No published shell linter checks identifier length, so in the shell (the
-`run:` blocks of `release` and the workflows, and `check-commit-message.sh`)
-the rule is review-only. For `check-commit-message.sh` it stays review-only by
-design: the script must remain plain bash that consumers vendor unchanged.
+`run:` blocks of `release`, `release-notes` and the workflows, and
+`check-commit-message.sh`) the rule is review-only. For
+`check-commit-message.sh` it stays review-only by design: the script must remain plain bash that consumers vendor unchanged.
 `npm run shellcheck` refuses any `# shellcheck` directive and any `.shellcheckrc`
 in the tree, either of which could switch a check off (the pinned actionlint
 reads a `.shellcheckrc` too), and runs ShellCheck with `--norc`.
