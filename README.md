@@ -129,8 +129,7 @@ A consuming repo must provide (all enforced fail-closed by the action):
    itself (draft, assets, then published) in the same workflow, since a
    GITHUB_TOKEN-created Release fires no other workflows. With `'false'` the
    action writes no release notes; [`release-notes`](#release-notes) adds them
-   once the Release is published. Reference
-   implementation: `paragon-stats/.github/workflows/release.yml`.
+   once the Release is published, and its section shows the steps in order.
 
 Outputs `released` and `tag` drive downstream jobs (`needs:` + `if:`). Both
 are the values python-semantic-release writes to `GITHUB_OUTPUT`: `released`
@@ -420,7 +419,8 @@ regular expressions; names used but declared elsewhere; generic words such as
 No published shell linter checks identifier length, so in the shell (the
 `run:` blocks of `release`, `release-notes` and the workflows, and
 `check-commit-message.sh`) the rule is review-only. For
-`check-commit-message.sh` it stays review-only by design: the script must remain plain bash that consumers vendor unchanged.
+`check-commit-message.sh` it stays review-only by design: the script must remain
+plain bash that consumers vendor unchanged.
 `npm run shellcheck` refuses any `# shellcheck` directive and any `.shellcheckrc`
 in the tree, either of which could switch a check off (the pinned actionlint
 reads a `.shellcheckrc` too), and runs ShellCheck with `--norc`.
