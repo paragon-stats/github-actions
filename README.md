@@ -26,12 +26,13 @@ repos pin `@<full-sha>  # vX.Y.Z`.
 | `@<sha>  # vX.Y.Z` | never | exactly that commit (org house style) |
 | `@vX.Y.Z` | never | exactly that release |
 | `@vX.Y` | on patches | bug fixes only |
-| `@vX` | on minors + patches | new features, no breaking changes |
+| `@vX` | on minors + patches | new features and fixes of that major |
 | `@latest` | on every release | everything, including majors |
 
 v2.4.0 is a minor release that a `@v2` or `@latest` pin still receives, though
 it removes `tick-criteria` and changes `branch-name`'s pattern dialect; see
-[Changes in v2.4.0](#changes-in-v240). To keep `tick-criteria`, pin v2.3.2 or
+[Changes in v2.4.0](#changes-in-v240) and
+[Moving to v2.4.0](#moving-to-v240). To keep `tick-criteria`, pin v2.3.2 or
 earlier by SHA.
 
 ```yaml
@@ -150,18 +151,21 @@ and passes one matched by `exempt-pattern` (`^dependabot/` by default).
   [`commit-types.txt`](commit-types.txt)), `exempt-pattern`.
 - **Patterns** are JavaScript regular expressions with the `u` flag, not POSIX
   extended (`grep -E`) ones. Refused with exit 2: a pattern that does not
-  compile (`u` makes `[]a]`, `[^]a]`, `x{,3}`, `\<` and a leading `*` errors),
-  one that uses a POSIX class such as `[[:alpha:]]`, and one that holds a
-  control character such as a line break (grep read a line break as "or").
+  compile (`u` makes `[]a]`, `[^]a]`, `x{,3}`, `\<` and a leading `*` errors,
+  and `**` is one in any JavaScript regex), one that uses a POSIX class such as
+  `[[:alpha:]]`, and one that holds a control character such as a line break
+  (grep read a line break as "or").
   `u` also refuses an escape before a character that needs none, such as `\-`,
   `\_` or `\ ` (exit 2): write the character itself.
-  Valid now and different from grep: `\d`, `[\d]` and `\p{L}` are digit and
-  letter classes, `(?:…)`, lookarounds such as `(?=…)` and named groups
-  `(?<name>…)` work, and `.` matches one emoji but not a line separator.
-- **Slow patterns:** a pattern with nested repetition such as `^(a+)+$` can
-  take exponential time on a long branch name, where grep answered at once; the
-  job's `timeout-minutes` is the only bound, so keep `types` and
-  `exempt-pattern` free of nested repetition.
+  Valid now and different from grep: `\d` and `[\d]` are digit classes (inside
+  brackets grep read a backslash as itself), `(?:…)`, lookarounds such as
+  `(?=…)` and named groups `(?<name>…)` work, `.` matches neither a carriage
+  return nor a line separator (U+2028), and a pattern that begins with `-` is a
+  pattern, where grep read it as an option.
+- **Slow patterns:** the action puts no time limit on a match. With nested
+  repetition such as `^(a+)+$`, the time to fail on a branch name grows
+  exponentially with its length, and only the job's `timeout-minutes` stops
+  it.
 - **Exit codes:** 0 valid or exempt, 1 not following the convention, 2 an empty
   `branch`, an unreadable or empty type list, or an unusable pattern.
 - **Runner:** a `node24` action, tested on Linux and Windows runners.
@@ -189,10 +193,10 @@ ones. Order does not matter.
   valid TOML, a missing table or list, a list that is not an array of strings,
   or a `commit-types.txt` row that is not `<type> <bump>` with a bump of
   `minor`, `patch` or `none`, or that repeats a type.
-- **TOML 1.0 only:** python-semantic-release and Python's `tomllib` read TOML
-  1.0, so a `pyproject-file` that starts with a byte-order mark or uses a TOML
-  1.1 form (an inline table over several lines or with a trailing comma, the
-  `\e` or `\x` escape, a time without seconds) is refused with exit 2. The file
+- **TOML 1.0 only:** a `pyproject-file` that Python's `tomllib`, a TOML 1.0
+  parser, refuses for a byte-order mark at the start or a TOML 1.1 form (an
+  inline table over several lines or with a trailing comma, the `\e` or `\x`
+  escape, a time without seconds) is refused with exit 2. The file
   is parsed with [smol-toml](https://github.com/squirrelchat/smol-toml) 1.9.1,
   bundled into `release-policy/dist/index.js`, which reads TOML 1.1; its last
   TOML 1.0 line (1.5.x) carries three denial-of-service advisories, and 1.9.0
@@ -220,35 +224,119 @@ ones. Order does not matter.
 
 ## Changes in v2.4.0
 
-- **`tick-criteria` is removed.** Acceptance-criteria checkboxes are no longer
-  used in the org. A workflow that still needs the action pins v2.3.2 or an
-  earlier SHA, which keep working.
+- **`tick-criteria` is removed.** v2.3.2 and earlier releases still hold it.
 - **`branch-name` is a `node24` action** instead of composite bash. Its inputs,
   outputs and exit codes are unchanged, and it no longer needs bash.
 - **`branch-name`'s `types` and `exempt-pattern` are JavaScript regular
   expressions** with the `u` flag, not POSIX extended (`grep -E`) ones. Exit 2
   now refuses a POSIX class such as `[[:alpha:]]`, a pattern holding a line
-  break or another control character (grep read a line break as "or"), and
-  what `u` refuses (`[]a]`, `[^]a]`, `x{,3}`, `\<`, a leading `*`, and an
-  escape before a character that needs none, such as `\-`, `\_` or `\ `: write
-  the character itself). Newly valid
-  and different from grep: `\d`, `[\d]`, `\p{L}`, `(?:…)`, lookarounds and named
-  groups. The default patterns behave as before.
+  break or another control character (grep read a line break as "or"), a
+  repeated quantifier such as `dependabot/**`, and what `u` refuses (`[]a]`,
+  `[^]a]`, `x{,3}`, `\<`, a leading `*`, and an escape before a character that
+  needs none, such as `\-`, `\_` or `\ `). Newly valid and different from grep:
+  `\d`, `(?:…)`, lookarounds such as `(?=…)` and named groups. The default
+  patterns behave as before.
+- **A backslash inside brackets is an escape.** grep read it as itself, so
+  `[\d]` matched `\` or `d`, and `[\.]` matched `\` or `.`; now `[\d]` is a
+  digit class and `[\.]` matches only `.`.
+- **A pattern that begins with `-` is a pattern.** grep read an
+  `exempt-pattern` such as `-x` as an option and exempted nothing; now `-x`
+  exempts a branch that holds `-x`.
+- **`.` no longer matches a carriage return or a line separator (U+2028)**, as
+  grep's `.` did, so `^a.b$` no longer matches a branch name with one of them
+  between `a` and `b`.
 - **`branch-name`'s message for a bad pattern changed** from `invalid extended
   regex in types/exempt-pattern: <pattern> (<grep's reason>)` to `invalid regex
   in types/exempt-pattern: <pattern> (<JavaScript's reason>)`.
+- **An unreadable `commit-types.txt` gives a new message.** awk printed its own
+  error; now `branch-name` prints `::error::cannot read <path>: <reason>`. The
+  exit code is 2 before and after.
 - **`branch-name` prints every control character as a space**, so a branch
   name or pattern holding a line break can no longer start a workflow command.
 - **`branch-name` with nested repetition** such as `^(a+)+$` can now run until
   the job times out on a long branch name; grep answered at once.
 - **New action `release-policy`** checks the bump mapping in `pyproject.toml`
-  against `commit-types.txt`, and refuses the TOML 1.1 forms and a byte-order
-  mark, which python-semantic-release's TOML 1.0 parser cannot read. It
-  replaces each repository's own copy of that check.
+  against `commit-types.txt`, and refuses a byte-order mark and the TOML 1.1
+  forms that Python's `tomllib` refuses. In this repository it replaces the
+  inline `python3` check of the test workflow.
 - **`check-commit-message.sh`** has new variable names and the same behaviour
-  and messages as v2.3.2; consumers that byte-compare a vendored copy
-  re-vendor it, and one that vendored v2.2.1 also picks up the v2.3.x changes
-  to the script and its messages.
+  and messages as v2.3.2. `commit-types.txt` is unchanged.
+
+## Moving to v2.4.0
+
+Follow these steps in each repository that pins these actions, and skip a step
+that names something your repository does not use.
+
+1. Find the commit the `v2.4.0` tag points to. The `vX.Y.Z` tags are annotated
+   tags, so take the line that ends in `^{}`:
+
+   ```text
+   git ls-remote https://github.com/paragon-stats/github-actions "refs/tags/v2.4.0*"
+   ```
+
+   For v2.4.0 that line is
+   `73972424c7e5a80b9b842f03976232d60ac1d1b1 refs/tags/v2.4.0^{}`. Pin each
+   action as `@73972424c7e5a80b9b842f03976232d60ac1d1b1  # v2.4.0`.
+2. Delete every step that uses `tick-criteria`: v2.4.0 has no such action, so
+   a job that still names it fails. To keep the action, pin v2.3.2 by SHA
+   instead.
+3. If you set `types` or `exempt-pattern` on `branch-name`, check each pattern
+   against [Changes in v2.4.0](#changes-in-v240) and rewrite what it lists:
+   a POSIX class as a class such as `[A-Za-z0-9]`, `\-` as `-`, and a pattern
+   over several lines as one alternation such as `^(dependabot|renovate)/`.
+4. Replace your own bump-mapping check with `release-policy`, and delete the
+   old check in the same change. The action reads `pyproject.toml` from the
+   workspace, so check out the repository first; set `pyproject-file` only
+   when the file is elsewhere:
+
+   ```yaml
+   - uses: actions/checkout@<sha>  # vX
+     with:
+       persist-credentials: false
+   - uses: paragon-stats/github-actions/release-policy@73972424c7e5a80b9b842f03976232d60ac1d1b1  # v2.4.0
+   ```
+
+5. Expect `release-policy` to refuse what your own check passed:
+   - It compares your lists with the `commit-types.txt` of the commit you
+     pin, not with a vendored copy, so pin it at the same SHA as that copy.
+   - It parses the whole `pyproject-file` as TOML. Compared with a check that
+     reads only the options table line by line, it also exits 2 on invalid
+     TOML anywhere in the file, on a byte-order mark at the start, on a TOML
+     1.1 form outside strings and comments, on a table defined twice, and on a
+     list entry that is not a string.
+   - It reads lists written as dotted keys or as an inline table, which such a
+     check does not see.
+6. Update your tests and documents that match the old messages:
+   - `release-policy` prints `::error::<message>` lines with no
+     `<file>:<line>:<column>: error:` prefix and no codes such as `H-REL-001`,
+     `E80`, `E81` or `E82`. A missing file prints `cannot read <path>:
+     <reason>`, and a missing options table prints `<file> has no
+     [tool.semantic_release.commit_parser_options] table: …`.
+   - `branch-name` prints `invalid regex in types/exempt-pattern:` where it
+     printed `invalid extended regex in types/exempt-pattern:`, and an
+     unreadable `commit-types.txt` prints `cannot read <path>: <reason>`.
+7. If you vendor `check-commit-message.sh` and byte-compare it, copy it and
+   `commit-types.txt` again from the commit you pin, for example in bash from a
+   clone of this repository:
+
+   ```bash
+   git -C <clone> show 73972424c7e5a80b9b842f03976232d60ac1d1b1:check-commit-message/check-commit-message.sh > <vendored script>
+   git -C <clone> show 73972424c7e5a80b9b842f03976232d60ac1d1b1:commit-types.txt > <vendored commit-types.txt>
+   ```
+
+   A copy taken from v2.2.1 also picks up the v2.3.x changes to the script and
+   its messages. See [Consumer notes](#consumer-notes) for the file mode.
+8. Check that your runners can run each action:
+   - `branch-name` and `release-policy` run as `node24` actions, so the runner
+     must support `node24`. The test workflow runs both on `ubuntu-latest` and
+     `windows-latest`.
+   - `check-commit-message` and `release` are composite actions whose steps
+     use `shell: bash`, and `release` also runs `pip`, `gpg` and `git`.
+
+To confirm the move, open the workflow run of your pull request: the
+`release-policy` step prints `release policy in <file> matches
+commit-types.txt (<n> types)`, and the `branch-name` step prints
+`OK: <branch>`.
 
 ## Design
 
@@ -349,7 +437,9 @@ workflow, over the sources and the committed bundles.
 
 Sources live in `src/<action>/`, shared code in `src/shared/`, tests in
 `__tests__/<action>/`. `.npmrc` pins exact versions, runs no dependency's
-install script and takes no version younger than seven days.
+install script, and makes npm resolve no version published in the last seven
+days when it builds the dependency tree; `npm ci` installs the lock file's
+versions.
 
 ## License
 
