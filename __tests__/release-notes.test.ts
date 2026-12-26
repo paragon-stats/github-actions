@@ -89,12 +89,24 @@ function runAction(
 const lookup = 'lookup repos/owner/repo/releases/tags/v1.2.3 token=secret'
 
 await test('release-notes', async (suite) => {
-  await suite.test('installs the version that release installs', () => {
-    const [release, notes] = ['release', 'release-notes'].map(
-      (action) => /python-semantic-release==(\S+)/.exec(actionText(action))?.[1]
+  await suite.test('installs from the lock file that release installs', () => {
+    for (const action of ['release', 'release-notes']) {
+      assert.deepEqual(
+        actionText(action).match(/REQUIREMENTS: .*|pip install .*/g),
+        [
+          'REQUIREMENTS: ${{ github.action_path }}/../release/requirements.txt',
+          'pip install --quiet --require-hashes --only-binary :all: -r "$REQUIREMENTS"'
+        ],
+        action
+      )
+    }
+    const [wanted, locked] = ['in', 'txt'].map((extension) =>
+      readFileSync(
+        join(repositoryRoot, 'release', `requirements.${extension}`),
+        'utf8'
+      )
     )
-    assert.ok(release)
-    assert.equal(notes, release)
+    assert.ok(locked?.includes(`\n${wanted?.trimEnd()} \\\n    --hash=sha256:`))
   })
 
   await suite.test('checks the release, then posts the notes', () => {

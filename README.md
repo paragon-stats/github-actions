@@ -95,6 +95,7 @@ default branch it computes the bump from Conventional Commits since the last
 `v*` tag (per the fact-set above), pushes a GPG-signed tag, and creates the
 GitHub Release. Tag-only by design — no changelog file, no release PR, no bot
 commit — so it works under rulesets that forbid pushes to the default branch.
+Run it on a Linux runner: its lock file is resolved for Linux.
 
 A consuming repo must provide (all enforced fail-closed by the action):
 
@@ -178,7 +179,8 @@ The new body overwrites the old one, and the step fails if the body is empty
 afterwards. The title, the assets and the prerelease and latest marks are not
 part of the edit. python-semantic-release also writes its changelog file
 (`CHANGELOG.md` by default) in the workspace; nothing is committed. The steps
-use `bash`, `git`, `gh` and `pip`.
+use `bash`, `git`, `gh` and `pip`, and need a Linux runner: the lock file they
+install is resolved for Linux.
 
 [immutable]: https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases
 
@@ -390,8 +392,9 @@ commit-types.txt (<n> types)`, and the `branch-name` step prints
 - `check-commit-message` stays a composite action over one bash script, because
   consumers vendor that script byte for byte and run it from local commit hooks
   that have no Node.js. `release` and `release-notes` are composite actions over
-  python-semantic-release, and a test fails when the versions they install
-  differ.
+  python-semantic-release. Both install it from `release/requirements.txt`,
+  which pins every package by hash; see
+  [Developing](#developing) for how to refresh it.
 - No container actions: an image would add supply-chain surface for nothing.
 
 ### The naming rule
@@ -477,6 +480,22 @@ from other plugins; SonarCloud still checks those on the pull request.
 Duplicated blocks and CodeQL alerts are not checked locally either: no
 duplicate detector is a dependency here, and CodeQL runs only in the `codeql`
 workflow, over the sources and the committed bundles.
+
+**The Python lock file:** `release/requirements.in` names python-semantic-release
+and its version; pip-compile writes `release/requirements.txt` from it. The
+actions set up no Python, so the file is resolved for the one on
+`ubuntu-latest`. The `pip` entry in `.github/dependabot.yml` asks Dependabot to
+update it, the packages underneath included. By hand, edit `requirements.in` if
+the version changes, then run this from the repository root in PowerShell and
+commit both files:
+
+```powershell
+docker run --rm -v "${PWD}:/repo" -w /repo/release python:3.14-slim sh -c "pip install --only-binary :all: pip-tools==7.7.0 && pip-compile --upgrade --generate-hashes --allow-unsafe --strip-extras --pip-args='--only-binary :all: --uploaded-prior-to P7D' requirements.in"
+```
+
+A test fails when the two files name different versions, or when an action
+installs anything else. The `lock-file` job of the test workflow installs the
+file as the actions do.
 
 Sources live in `src/<action>/`, shared code in `src/shared/`, tests in
 `__tests__/<action>/`. `.npmrc` pins exact versions, runs no dependency's

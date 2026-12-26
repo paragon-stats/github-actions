@@ -109,9 +109,10 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         VCS_RELEASE: ${{ inputs.vcs-release }}
+        REQUIREMENTS: ${{ github.action_path }}/../release/requirements.txt
       run: |
         set -euo pipefail
-        pip install --quiet --only-binary :all: python-semantic-release==10.6.2
+        pip install --quiet --require-hashes --only-binary :all: -r "$REQUIREMENTS"
         case "$VCS_RELEASE" in
           true)  vcs_flag=--vcs-release ;;
           false) vcs_flag=--no-vcs-release ;;

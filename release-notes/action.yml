@@ -3,7 +3,8 @@ description: >-
   Replace the body of a published GitHub Release with the notes
   python-semantic-release generates for its tag - for repos that call the
   release action with vcs-release "false" and publish the Release themselves.
-  It never creates a Release and commits nothing.
+  It never creates a Release and commits nothing. It needs a Linux runner,
+  because the lock file it installs is resolved for Linux.
   Preconditions (enforced): a full checkout (actions/checkout fetch-depth: 0)
   of the default branch, not of the tag, a [tool.semantic_release] section in
   pyproject.toml, and a Release already published for the tag.
@@ -57,9 +58,11 @@ runs:
     # Its own step, so the install never sees the token.
     - name: install python-semantic-release
       shell: bash
+      env:
+        REQUIREMENTS: ${{ github.action_path }}/../release/requirements.txt
       run: |
         set -euo pipefail
-        pip install --quiet --only-binary :all: python-semantic-release==10.6.2
+        pip install --quiet --require-hashes --only-binary :all: -r "$REQUIREMENTS"
     - name: post the release notes
       shell: bash
       env:

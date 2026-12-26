@@ -286,12 +286,25 @@ jobs:
           [[ "$failed" == "0" ]] && echo "OK (path list was $BYTES bytes)"
           exit "$failed"
 
+  # The install `release` and `release-notes` do, on the runner's own Python as
+  # there: a bad lock file must fail on the pull request, not in a release job.
+  lock-file:
+    name: lock-file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - run: pip install --quiet --require-hashes --only-binary :all: -r release/requirements.txt
+      - run: semantic-release --version
+
   # Cuts the release for whatever landed on main, once every check above is
   # green - v1.1.0 shipped broken precisely because tagging outran CI. PSR
   # pushes the vX.Y.Z tag and the GitHub release; the moving major tag is ours.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [typescript, actionlint, bundles, check-commit-message, check-commit-message-edge]
+    needs: [typescript, actionlint, bundles, check-commit-message, check-commit-message-edge, lock-file]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
