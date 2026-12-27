@@ -13,7 +13,7 @@
     "format:check": "prettier --check src __tests__ script eslint.config.mjs eslint-naming.mjs eslint-sonar.mjs rollup.config.mjs package.json tsconfig.json .prettierrc.yml",
     "format:write": "prettier --write src __tests__ script eslint.config.mjs eslint-naming.mjs eslint-sonar.mjs rollup.config.mjs package.json tsconfig.json .prettierrc.yml",
     "lint": "eslint --max-warnings=0 .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node typecheck/node_modules/typescript/bin/tsc --noEmit",
     "test": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100",
     "check-dist": "bash script/check-dist.sh",
     "shellcheck": "node script/shellcheck-actions.ts check-commit-message/check-commit-message.sh script/check-dist.sh .githooks/pre-commit"

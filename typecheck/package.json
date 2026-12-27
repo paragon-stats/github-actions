@@ -1,0 +1,10 @@
+{
+  "name": "typecheck",
+  "description": "The TypeScript 7 compiler npm run typecheck runs, apart from the TypeScript 6 that ESLint and the bundler load.",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}
