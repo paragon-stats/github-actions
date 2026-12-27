@@ -436,6 +436,7 @@ Windows.
 ```text
 git config --local include.path ../.gitconfig   # once per clone: enables .githooks
 npm ci
+npm ci --prefix typecheck   # the TypeScript 7 compiler (below)
 npm run format:check
 npm run lint            # includes the rules of SonarCloud's quality gate (below)
 npm run typecheck
@@ -459,6 +460,14 @@ while a further unstaged source edit exists, so stash or finish that edit.
 The `typescript` job of the test workflow runs the same check, so a stale bundle cannot merge and no
 release tag points at one. A Dependabot update that changes a bundle needs
 `npm run bundle` committed on its branch.
+
+**Two TypeScript versions:** `npm run typecheck` runs TypeScript 7 from
+[`typecheck/`](typecheck/package.json). ESLint and the bundler load the compiler
+as a library, which TypeScript 7 replaced, so they use the TypeScript 6 in the
+root `package.json`. A Dependabot request that moves the root one to 7 fails
+`npm ci` until `typescript-eslint` accepts it; `@rollup/plugin-typescript` must
+support 7 as well. When both do, move the root package to 7 and delete
+`typecheck/`.
 
 **One rewrite of the bundled TOML library:** the code-scanning gate reads the
 committed bundles, third-party code included, and reports two stores that
